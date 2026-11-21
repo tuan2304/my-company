@@ -153,6 +153,10 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: #8a4dff; paddi
 .banner { margin: 0 0 8px; }
 .notice { background: var(--warn-bg); color: var(--warn); }
 .error { background: var(--bad-bg); color: var(--bad); }
+.drift-box p { margin: 0; }
+.drift-box ul { margin: 6px 0; padding-left: 18px; }
+.drift-flag { color: var(--warn); }
+.drift-flag.clash { color: var(--bad); font-weight: 600; }
 
 /* ---------- sân khấu: văn phòng phủ kín ---------- */
 .shell { position: fixed; inset: 0; }

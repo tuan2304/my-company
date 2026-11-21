@@ -151,6 +151,8 @@ export interface Task {
   result: string | null;
   error: string | null;
   changed_files: string | null;
+  /** JSON: file đã sửa ngoài phạm vi khai báo (xem src/lib/scope-drift.ts). */
+  scope_drift?: string | null;
   turns: number;
   duration_ms: number;
   input_tokens: number;

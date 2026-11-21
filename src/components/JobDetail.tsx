@@ -1,6 +1,7 @@
 'use client';
 
 import { JOB_STATUS_LABEL, STATUS_LABEL, TASK_KIND_LABEL } from '@/lib/format';
+import { parseScopeDrift } from '@/lib/scope-drift';
 import type { Job, Task } from '@/lib/types';
 import { CHILD_PHASE_LABEL, splitByPhase, taskPhase } from '@/lib/work-groups';
 import ContestPanel from './ContestPanel';
@@ -28,6 +29,8 @@ function parseList(value: string | null): string[] {
 
 function TaskRow({ task, selected, onSelect }: { task: Task; selected: boolean; onSelect: (id: number) => void }) {
   const files = parseList(task.files);
+  const drift = parseScopeDrift(task.scope_drift);
+  const clash = drift.some((d) => d.owner);
   return (
     <li>
       <button type="button" className={`row ${selected ? 'selected' : ''}`} onClick={() => onSelect(task.id)}>
@@ -37,6 +40,11 @@ function TaskRow({ task, selected, onSelect }: { task: Task; selected: boolean; 
           {task.status === 'failed' && task.error ? ` · ${task.error}` : task.kind === 'work' && files.length > 0 ? ` · ${files.join(', ')}` : ''}
           {task.revisions > 0 ? ` · bị trả ${task.revisions} lần` : ''}
           {task.model ? ` · ${task.model}` : ''}
+          {drift.length > 0 && (
+            <span className={clash ? 'drift-flag clash' : 'drift-flag'}>
+              {clash ? ' · sửa lấn phạm vi việc khác' : ` · sửa ${drift.length} file ngoài phạm vi`}
+            </span>
+          )}
         </span>
         <span className={`chip status-${task.status}`}>{STATUS_LABEL[task.status]}</span>
       </button>

@@ -5,6 +5,7 @@ import {
   formatClock, formatCountdown, formatDuration, formatTokens, KIND_LABEL, LEVEL_LABEL, STATUS_LABEL, TASK_KIND_LABEL,
 } from '@/lib/format';
 import { taskModelLabel } from '@/lib/engines';
+import { parseScopeDrift } from '@/lib/scope-drift';
 import type { EngineInfo, Task, TaskEvent } from '@/lib/types';
 import { isTechnicalEvent } from '@/lib/work-groups';
 import FailurePanel from './FailurePanel';
@@ -75,6 +76,7 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
 
   const active = ACTIVE.has(task.status);
   const files = parseFiles(task.changed_files);
+  const drift = task.kind === 'work' ? parseScopeDrift(task.scope_drift) : [];
   const allTokens = task.input_tokens + task.output_tokens + task.cache_read_tokens + task.cache_creation_tokens;
   const setView = (v: View) => setPicked({ id: task.id, view: v });
 
@@ -101,6 +103,20 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
 
       {/* Những thứ cần bạn làm luôn nằm trên cùng, không bị giấu trong thẻ con. */}
       {task.error && task.status !== 'stopped' && <p className="error">{task.error}</p>}
+      {drift.length > 0 && (
+        <div className={drift.some((d) => d.owner) ? 'error drift-box' : 'notice drift-box'}>
+          <p>Bài nộp sửa {drift.length} file ngoài phạm vi đã giao:</p>
+          <ul>
+            {drift.map((d) => (
+              <li key={d.file}>
+                <code>{d.file}</code>
+                {d.owner ? ` — thuộc việc #${d.owner.id} của ${d.owner.member}, sẽ xung đột khi gộp` : ''}
+              </li>
+            ))}
+          </ul>
+          {drift.some((d) => d.owner) && <p>Trưởng nhóm không duyệt được bài này cho tới khi nhân viên hoàn tác các file thuộc việc khác.</p>}
+        </div>
+      )}
       {task.kind === 'work' && task.status === 'waiting_answer' && task.ask_owner_id !== null && (
         <OwnerQuestionPanel key={task.ask_owner_id} questionId={task.ask_owner_id} asker={task.member} />
       )}

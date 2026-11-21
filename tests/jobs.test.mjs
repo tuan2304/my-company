@@ -6,12 +6,12 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { openDb } from '../server/db.mjs';
 import { startServer } from '../server/index.mjs';
-import { buildLeadSystemPrompt, findOverlap, MAX_SCOPE_ENTRIES, normalizeFiles } from '../server/jobs.mjs';
+import { buildLeadSystemPrompt, findOverlap, MAX_SCOPE_ENTRIES, normalizeFiles, parseDrift, readsCode, scopeDrift } from '../server/jobs.mjs';
 import { findMember, loadTeams } from '../server/teams.mjs';
 import { copyFiles, createWorktree, commitWorktree, linkDirs, linkedDirs, outOfScope } from '../server/worktree.mjs';
 import { REPO, git, makeProject, removeDir, testConfig, tmpDir, waitFor } from './helpers.mjs';
 
-const FAKE_KEYS = ['FAKE_CLAUDE_LOG', 'FAKE_CLAUDE_SCENARIO', 'FAKE_CLAUDE_TRIAGE', 'FAKE_PLAN', 'FAKE_REVIEW', 'FAKE_REVIEW_MAP', 'FAKE_UNIQUE', 'FAKE_CONFLICT', 'FAKE_WORK_DELAY_MS'];
+const FAKE_KEYS = ['FAKE_PLAN_NO_READ', 'FAKE_CLAUDE_LOG', 'FAKE_CLAUDE_SCENARIO', 'FAKE_CLAUDE_TRIAGE', 'FAKE_PLAN', 'FAKE_REVIEW', 'FAKE_REVIEW_MAP', 'FAKE_UNIQUE', 'FAKE_CONFLICT', 'FAKE_WORK_DELAY_MS'];
 
 async function boot(env = {}, overrides = {}) {
   const root = tmpDir();
@@ -95,6 +95,12 @@ test('đường đi đầy đủ: Trưởng nhóm chia 2 việc, hai người l�
     assert.match(rework.prompt, /Thiếu test cho trường hợp lỗi/);
     assert.ok(ctx.store.listEvents(an.id).some((e) => e.kind === 'review' && /trả bài \(lần 1\/2\)/.test(e.summary)));
     assert.ok(ctx.store.listEvents(plan.id).some((e) => e.kind === 'tool' && /assign_to_member/.test(e.summary)));
+    // File ngoài phạm vi khai báo (out-*.txt ở gốc) mà không thuộc việc con nào: chỉ cảnh báo, vẫn duyệt được.
+    const drift = parseDrift(binh.scope_drift);
+    assert.deepEqual(drift, [{ file: `out-${path.basename(binh.worktree)}.txt`, owner: null }]);
+    assert.ok(ctx.store.listEvents(binh.id).some((e) => e.kind === 'warn' && /ngoài phạm vi đã khai/.test(e.summary)));
+    // Nhân viên được dặn đúng phạm vi của mình.
+    assert.match(workCalls.find((c) => !c.resumed).prompt, /## Phạm vi của bạn\nChỉ sửa: src\/(a|b)\./);
   } finally {
     await ctx.cleanup();
   }
@@ -133,6 +139,12 @@ test('assign từ chối: trùng phạm vi file, trùng tiêu đề, thiếu fil
     const plan = ctx.store.getTask(job.plan_task_id);
     const assign = (over) => ctx.runner.jobs.assign(plan, { member: 'An', title: 'A', description: 'd', files: ['src/server'], level: 'normal', ...over });
 
+    // Chưa đọc nội dung code thì không giao được (việc lớn #65: chỉ chạy wc -l rồi đoán theo tên file).
+    assert.throws(() => assign({}), /chưa đọc nội dung code nào/);
+    ctx.store.addEvent(plan.id, 'tool', 'Bash: cd /d/x && wc -l src/a.css src/b.css');
+    ctx.store.addEvent(plan.id, 'tool', 'Glob: src/**/*.css');
+    assert.throws(() => assign({}), /chưa đọc nội dung code nào/, 'wc/Glob chỉ cho biết tên và kích thước');
+    ctx.store.addEvent(plan.id, 'tool', 'Grep: src');
     assert.match(assign({}), /Đã giao việc #\d+ "A" cho An/);
     assert.throws(() => assign({ member: 'Bình', title: 'B', files: ['src/server/api.js'] }), /chồng lấn với việc #\d+ "A" của An/);
     assert.throws(() => assign({ member: 'Bình', title: 'B', files: ['src'] }), /chồng lấn/, 'thư mục cha cũng chồng lấn');
@@ -305,6 +317,7 @@ test('cầu nối MCP: bắt tay, liệt kê và gọi công cụ đúng theo lo
     const job = await newJob(ctx);
     const token = 'ma-thong-bao-thu';
     ctx.runner.agentRuns.set(token, job.plan_task_id);
+    ctx.store.addEvent(job.plan_task_id, 'tool', 'Grep: src'); // Trưởng nhóm đã đọc code (không thì assign bị từ chối)
     const client = mcpClient({ COMPANY_API_URL: ctx.runner.apiUrl, COMPANY_RUN_TOKEN: token });
     try {
       const init = await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
@@ -542,4 +555,85 @@ test('đề bài có bản đồ file: Trưởng nhóm thấy thư mục của t
   assert.match(system, /khoảng 60 lượt cho một việc/, 'ngân sách lượt lấy từ max_turns của vai trò nhân viên');
   assert.match(system, new RegExp(`phạm vi quá ${MAX_SCOPE_ENTRIES} mục sẽ bị từ chối`));
   assert.match(system, /giao các phần đó cho CÙNG một người/);
+});
+
+test('readsCode: chỉ tính công cụ/lệnh đọc nội dung code, không tính tên file hay số dòng', () => {
+  for (const s of ['Read: D:\p\src\a.css', 'Grep: src', 'view_file: src/a.css', 'grep_search: admin-menu', 'Bash: grep -rn "admin-menu" src',
+    'Bash: cd /d/p && cat src/a.css', 'Bash: sed -n 1,40p src/a.css', 'Bash: git show HEAD:src/a.css', 'PowerShell: Select-String -Path src/*.css admin-menu',
+    'run_command: rg admin-menu src']) {
+    assert.equal(readsCode(s), true, s);
+  }
+  for (const s of ['Bash: cd /d/p/src && wc -l admin.css admin-ui/*.css', 'Glob: src/**/*.css', 'Bash: ls src', 'list_dir: src', 'find_by_name: *.css',
+    'mcp__company__get_team_workload: {}', 'mcp__company__assign_to_member: {"description":"grep cat"}', 'WebSearch: grep', 'Bash: catalog-sync', 'không có dấu hai chấm']) {
+    assert.equal(readsCode(s), false, s);
+  }
+});
+
+test('scopeDrift: file ngoài phạm vi, kèm việc con anh em có phạm vi chứa file đó', () => {
+  const siblings = [{ id: 354, member: 'Hiếu', files: ['src/components/admin-ui/admin-ui.css'] }, { id: 355, member: 'Cúc', files: ['src/editor'] }];
+  const declared = ['src/components/Admin.tsx', 'src/components/admin.css'];
+  assert.deepEqual(scopeDrift(['src/components/admin.css', 'src/components/admin-ui/admin-ui.css', 'src/editor/x.css', 'tests/new.test.mjs', './src/components/Admin.tsx'], declared, siblings), [
+    { file: 'src/components/admin-ui/admin-ui.css', owner: { id: 354, member: 'Hiếu' } },
+    { file: 'src/editor/x.css', owner: { id: 355, member: 'Cúc' } },
+    { file: 'tests/new.test.mjs', owner: null },
+  ]);
+  assert.deepEqual(scopeDrift(['src/dir/a.js'], ['src/dir'], siblings), [], 'phạm vi thư mục gồm cả file con');
+  assert.deepEqual(scopeDrift(['src/x.js'], [], siblings), [], 'không khai phạm vi thì không so');
+  assert.deepEqual(parseDrift('hỏng'), []);
+});
+
+test('sửa lấn phạm vi việc con khác: lượt duyệt được báo, không duyệt được; việc kia dừng thì duyệt được', async () => {
+  const ctx = await boot();
+  try {
+    ctx.runner.setManualPause(true);
+    const job = await newJob(ctx);
+    const plan = ctx.store.getTask(job.plan_task_id);
+    ctx.store.addEvent(plan.id, 'tool', 'Grep: admin-menu');
+    ctx.runner.jobs.assign(plan, { member: 'An', title: 'Vỏ trang', description: 'd', files: ['src/admin.css'], level: 'normal' });
+    ctx.runner.jobs.assign(plan, { member: 'Bình', title: 'admin-ui', description: 'd', files: ['src/admin-ui.css'], level: 'normal' });
+    let [an, binh] = ctx.store.jobTasks(job.id).filter((t) => t.kind === 'work');
+
+    ctx.store.updateTask(an.id, { status: 'submitted', base_commit: job.base_commit });
+    const drift = ctx.runner.jobs.recordScopeDrift(ctx.store.getTask(an.id), ['src/admin.css', 'src/admin-ui.css', 'src/new.test.mjs']);
+    assert.deepEqual(drift.map((d) => [d.file, d.owner?.id ?? null]), [['src/admin-ui.css', binh.id], ['src/new.test.mjs', null]]);
+    an = ctx.store.getTask(an.id);
+    assert.ok(ctx.store.listEvents(an.id).some((e) => e.kind === 'warn' && /phạm vi việc #\d+ của Bình/.test(e.summary)));
+    assert.ok(ctx.store.listEvents(plan.id).some((e) => e.kind === 'job' && /sửa lấn sang phạm vi/.test(e.summary)));
+
+    const review = ctx.runner.createLeadTask({ kind: 'review', job: ctx.store.getJob(job.id), subject: an });
+    const prompt = await ctx.runner.jobs.buildReviewPrompt(ctx.store.getJob(job.id), an);
+    assert.match(prompt, /CẢNH BÁO: bài sửa file ngoài phạm vi/);
+    assert.match(prompt, new RegExp(`src/admin-ui\.css: thuộc phạm vi việc #${binh.id} của Bình.*KHÔNG duyệt được.*git checkout ${job.base_commit} -- src/admin-ui\.css`));
+    assert.match(prompt, /src\/new\.test\.mjs: không thuộc việc con nào/);
+
+    assert.throws(() => ctx.runner.jobs.review(review, { task_id: an.id, verdict: 'approve' }), /Không duyệt được: bài sửa src\/admin-ui\.css \(phạm vi của việc #\d+, Bình\)/);
+    assert.equal(ctx.store.getTask(an.id).status, 'submitted', 'bài vẫn chờ duyệt');
+
+    // Nhân viên hoàn tác rồi nộp lại: không còn lệch thì duyệt được bình thường.
+    ctx.runner.jobs.recordScopeDrift(ctx.store.getTask(an.id), ['src/admin.css']);
+    assert.equal(ctx.store.getTask(an.id).scope_drift, null);
+
+    // Lệch vào phạm vi của việc đã dừng: không còn ai sửa song song nên không chặn.
+    ctx.runner.jobs.recordScopeDrift(ctx.store.getTask(an.id), ['src/admin.css', 'src/admin-ui.css']);
+    ctx.store.updateTask(binh.id, { status: 'stopped' });
+    binh = ctx.store.getTask(binh.id);
+    assert.match(ctx.runner.jobs.review(review, { task_id: an.id, verdict: 'approve' }), /Đã duyệt/);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('lập kế hoạch mà không đọc code: mọi lần giao việc bị từ chối kèm lý do', async () => {
+  const ctx = await boot({ FAKE_PLAN: plan2(), FAKE_PLAN_NO_READ: '1' });
+  try {
+    const job = await newJob(ctx);
+    const done = await jobDone(ctx, job.id, ['failed', 'attention', 'done']);
+    assert.equal(done.status, 'failed');
+    assert.equal(ctx.store.jobTasks(job.id).filter((t) => t.kind === 'work').length, 0);
+    const errors = ctx.store.listEvents(job.plan_task_id).filter((e) => e.kind === 'tool_error');
+    assert.equal(errors.length, 2);
+    assert.ok(errors.every((e) => /chưa đọc nội dung code nào/.test(e.summary)));
+  } finally {
+    await ctx.cleanup();
+  }
 });

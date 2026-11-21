@@ -57,6 +57,55 @@ export function findOverlap(files, otherFiles) {
 // Một việc con không được ôm quá nhiều chỗ: nhân viên chỉ có vài chục lượt, mỗi file đọc/sửa là một lượt.
 export const MAX_SCOPE_ENTRIES = 6;
 
+// Công cụ đọc NỘI DUNG code (Claude: Read/Grep; agy: view_file, grep_search...). Glob/ls/list_dir chỉ cho biết tên file nên không tính.
+const READ_TOOL = /^(Read|Grep|NotebookRead|view_file\w*|view_code_item|grep_search|codebase_search|read_file|search_in_file)$/i;
+const SHELL_TOOL = /^(Bash|PowerShell|run_command|shell)$/i;
+// Lệnh shell có in nội dung file. `wc`, `ls`, `find`, `dir` không tính: chúng chỉ cho biết tên hay kích thước.
+const READ_COMMAND = /(^|[\s;|&(])(cat|grep|egrep|rg|sed|awk|head|tail|less|more|findstr|Select-String|Get-Content|gc)(\s|$)|\bgit\s+(show|grep|diff|log\s+-p|blame)\b/i;
+
+/**
+ * Một sự kiện "tool" (dạng "Tên: chi tiết", xem toolSummary của runner) có phải là đọc nội dung code không.
+ * Dùng để ép Trưởng nhóm đọc code trước khi chia việc: việc lớn #65 bị chia sai vì Trưởng nhóm chỉ chạy `wc -l` rồi đoán theo tên file.
+ */
+export function readsCode(summary) {
+  const text = String(summary ?? '');
+  const idx = text.indexOf(':');
+  if (idx <= 0) return false;
+  const name = text.slice(0, idx).trim();
+  if (READ_TOOL.test(name)) return true;
+  return SHELL_TOOL.test(name) && READ_COMMAND.test(text.slice(idx + 1));
+}
+
+/**
+ * File đã sửa nằm ngoài phạm vi khai báo của việc con. Mỗi mục kèm việc con anh em (cùng việc lớn, còn hiệu lực) có phạm vi chứa file đó:
+ * file như vậy chắc chắn xung đột hoặc giẫm lên bài của người khác khi gộp. `siblings`: [{ id, member, files: string[] }].
+ * @returns {{ file: string, owner: { id: number, member: string } | null }[]}
+ */
+export function scopeDrift(changed, declared, siblings = []) {
+  const own = declared.map((f) => normalizePath(f)).filter(Boolean);
+  if (own.length === 0) return [];
+  const out = [];
+  for (const raw of changed) {
+    const file = normalizePath(raw);
+    if (!file || own.some((d) => overlaps(file, d))) continue;
+    const sib = siblings.find((s) => s.files.some((f) => overlaps(file, normalizePath(f))));
+    out.push({ file, owner: sib ? { id: sib.id, member: sib.member } : null });
+  }
+  return out;
+}
+
+const normalizePath = (p) => String(p ?? '').trim().replace(/\\/g, '/').replace(/^(\.\/)+/, '').replace(/^\/+|\/+$/g, '');
+
+/** Đọc cột scope_drift (JSON) của một việc. */
+export function parseDrift(value) {
+  try {
+    const parsed = JSON.parse(value ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((d) => d && typeof d.file === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 function parseFiles(value) {
   try {
     const parsed = JSON.parse(value ?? '[]');
@@ -364,6 +413,14 @@ export class Jobs {
     const level = args.level ?? 'auto';
     if (!['auto', 'easy', 'normal', 'hard'].includes(level)) throw toolError(`level "${level}" không hợp lệ.`);
 
+    // Chia việc mà không đọc code là đoán phạm vi theo tên file: hai người có thể nhận hai "vùng" cùng nằm trong một file (việc lớn #65).
+    if (!this.store.listEvents(planTask.id).some((e) => e.kind === 'tool' && readsCode(e.summary))) {
+      throw toolError(
+        'Bạn chưa đọc nội dung code nào nên chưa giao việc được. Tên file, số dòng (wc), ls/Glob hay bản đồ file không cho biết hàm, thành phần hay rule CSS nằm ở file nào. ' +
+          'Trước khi chia: với mỗi vùng định giao (màn hình, thành phần, API...), grep tên selector/hàm/thành phần đặc trưng của nó để biết nó thật sự nằm ở file nào, rồi khai "files" theo đúng kết quả đó.',
+      );
+    }
+
     const existing = this.store.jobTasks(job.id).filter((t) => t.kind === 'work');
     if (existing.length >= team.limits.max_subtasks) {
       throw toolError(`Việc lớn đã có ${existing.length} việc con, bằng mức tối đa của team (${team.limits.max_subtasks}). Hãy gộp bớt thay vì chia nhỏ thêm.`);
@@ -411,6 +468,15 @@ export class Jobs {
     const feedback = String(args.feedback ?? '').trim();
 
     if (args.verdict === 'approve') {
+      // Bài sửa vào phạm vi của việc con khác (còn hiệu lực) thì không duyệt được: duyệt là để hai người cùng sửa một chỗ, xung đột khi gộp.
+      const clashes = this.siblingClashes(subject);
+      if (clashes.length) {
+        throw toolError(
+          `Không duyệt được: bài sửa ${clashes.map((d) => `${d.file} (phạm vi của việc #${d.owner.id}, ${d.owner.member})`).join(', ')}. ` +
+            'Các việc con chạy song song; duyệt bài này thì sẽ xung đột khi gộp. Hãy reject và yêu cầu hoàn tác thay đổi ở các file đó ' +
+            `(git checkout ${subject.base_commit ?? '<mã gốc>'} -- <file>), phần việc cần sửa ở đó thì ghi vào "Điều còn dang dở" để Trưởng nhóm giao cho đúng người.`,
+        );
+      }
       this.r.update(subject.id, { status: 'done', error: null, review_feedback: null, finished_at: Date.now() });
       this.r.update(reviewTask.id, { verdict: 'approve' });
       this.r.log(subject.id, 'review', `${reviewTask.member} đã duyệt bài.${feedback ? ` Nhận xét: ${shorten(feedback, 300)}` : ''}`);
@@ -435,6 +501,39 @@ export class Jobs {
     this.r.update(reviewTask.id, { verdict: 'reject' });
     this.r.log(subject.id, 'review', `${reviewTask.member} trả bài (lần ${subject.revisions + 1}/${max}): ${shorten(feedback, 400)}`);
     return `Đã trả việc #${subject.id} cho ${subject.member} làm lại (lần ${subject.revisions + 1}/${max}).`;
+  }
+
+  /** Mục lệch phạm vi của một bài nộp mà rơi vào phạm vi của việc con khác vẫn còn hiệu lực (chưa lỗi, chưa dừng). */
+  siblingClashes(subject) {
+    const drift = parseDrift(subject.scope_drift).filter((d) => d.owner);
+    if (drift.length === 0) return [];
+    return drift.filter((d) => {
+      const owner = this.store.getTask(d.owner.id);
+      return owner && owner.job_id === subject.job_id && !['failed', 'stopped'].includes(owner.status);
+    });
+  }
+
+  /**
+   * Gọi khi nhân viên nộp bài: so mọi file đã đổi trên nhánh (so với mã gốc) với phạm vi đã khai. File lệch được lưu vào scope_drift để
+   * hiện trên thẻ việc, đưa vào lượt duyệt và chặn duyệt nếu rơi vào phạm vi việc con khác. Không chặn nộp bài.
+   * @param {string[]} branchFiles
+   */
+  recordScopeDrift(task, branchFiles) {
+    if (!task.job_id || task.kind !== 'work') return [];
+    const job = this.store.getJob(task.job_id);
+    if (!job || parseContest(job)) return []; // thi đấu: hai người cố ý cùng phạm vi, chỉ một nhánh được gộp
+    const siblings = this.store.jobTasks(task.job_id)
+      .filter((t) => t.kind === 'work' && t.id !== task.id && !['failed', 'stopped'].includes(t.status))
+      .map((t) => ({ id: t.id, member: t.member, files: parseFiles(t.files) }));
+    const drift = scopeDrift(branchFiles, parseFiles(task.files), siblings);
+    this.r.update(task.id, { scope_drift: drift.length ? JSON.stringify(drift) : null });
+    if (drift.length) {
+      const owned = drift.filter((d) => d.owner);
+      const text = drift.map((d) => (d.owner ? `${d.file} (phạm vi việc #${d.owner.id} của ${d.owner.member})` : d.file)).join(', ');
+      this.r.log(task.id, 'warn', `Bài nộp sửa ${drift.length} file ngoài phạm vi đã khai: ${shorten(text, 500)}.${owned.length ? ' File thuộc việc con khác sẽ xung đột khi gộp: Trưởng nhóm không duyệt được cho tới khi hoàn tác.' : ''}`);
+      if (owned.length) this.jobLog(job, 'job', `Việc con #${task.id} của ${task.member} sửa lấn sang phạm vi ${[...new Set(owned.map((d) => `#${d.owner.id}`))].join(', ')} (${shorten(owned.map((d) => d.file).join(', '), 200)}).`);
+    }
+    return drift;
   }
 
   // ---------- Vòng đời ----------
@@ -507,7 +606,7 @@ export class Jobs {
     this.r.update(task.id, {
       status: 'queued', member, role: other ? other.role : task.role,
       error: null, failure_code: null, finished_at: null, resume_at: null,
-      session_id: null, worktree: null, branch: null, changed_files: null, result: null, turns: 0,
+      session_id: null, worktree: null, branch: null, changed_files: null, scope_drift: null, result: null, turns: 0,
       auto_retries: 0, auto_continues: 0, partial: 0, reassigns: task.reassigns + 1, system_note: note,
       start_from: draft > 0 ? oldBranch : null,
     });
@@ -707,6 +806,20 @@ export class Jobs {
     return lines.join('\n');
   }
 
+  /** Phần "file ngoài phạm vi" của lời nhắc duyệt bài (hệ thống tự so, không dựa vào việc Trưởng nhóm tự để ý). */
+  driftSection(subject) {
+    const drift = parseDrift(subject.scope_drift);
+    if (drift.length === 0) return [];
+    const clashes = new Set(this.siblingClashes(subject).map((d) => d.file));
+    const lines = ['', '## CẢNH BÁO: bài sửa file ngoài phạm vi đã định (hệ thống tự so)'];
+    for (const d of drift) {
+      lines.push(clashes.has(d.file)
+        ? `- ${d.file}: thuộc phạm vi việc #${d.owner.id} của ${d.owner.member}, đang làm song song. KHÔNG duyệt được (hệ thống sẽ từ chối): trả bài, yêu cầu hoàn tác file này về mã gốc (git checkout ${subject.base_commit ?? '<mã gốc>'} -- ${d.file}) và ghi phần việc cần sửa ở đó vào "Điều còn dang dở".`
+        : `- ${d.file}: không thuộc việc con nào. Xem có thật cần không (ví dụ file test mới đi kèm thì được); sửa lan sang chỗ không liên quan thì trả bài.`);
+    }
+    return lines;
+  }
+
   async buildReviewPrompt(job, subject) {
     const diff = subject.branch
       ? await branchDiff({ projectRoot: this.r.cfg.projectRoot, baseCommit: subject.base_commit ?? job.base_commit, branch: subject.branch })
@@ -734,6 +847,7 @@ export class Jobs {
       '',
       '## Phạm vi file đã định',
       parseFiles(subject.files).join(', ') || '(không ghi)',
+      ...this.driftSection(subject),
       '',
       '## Báo cáo của nhân viên',
       subject.result ?? '(không có báo cáo)',
@@ -779,7 +893,9 @@ export function buildLeadSystemPrompt({ member, team, role, project, kind }) {
     parts.push(
       [
         '## Cách lập kế hoạch',
-        '- Đọc code liên quan trước, rồi gọi get_team_workload để biết ai còn chỗ.',
+        '- Đọc code liên quan trước, rồi gọi get_team_workload để biết ai còn chỗ. Bắt buộc: chưa đọc hay grep nội dung code nào thì hệ thống từ chối giao việc (tên file, số dòng, ls hay bản đồ file không tính).',
+        '- Đừng đoán theo tên file. Định giao một vùng (màn hình, thành phần, menu, API...) thì grep tên selector/hàm/thành phần đặc trưng của vùng đó để biết nó THẬT SỰ nằm ở file nào, và khai đủ các file đó vào "files".',
+        '- Chia theo MỘT trục: hoặc theo file, hoặc theo vùng đã grep ra file. Đừng giao người này "vùng X" còn người kia "nguyên file Y" khi chưa chắc X không nằm trong Y. Một file lớn dùng chung chứa nhiều vùng thì giao cả file đó cho người làm các vùng ấy.',
         `- Chia thành tối đa ${team.limits.max_subtasks} việc con. Mỗi việc con giao cho đúng MỘT người bằng assign_to_member. Chọn người theo thế mạnh và tải hiện tại.`,
         `- Việc con phải NHỎ: mỗi việc tối đa khoảng 3 file sửa/tạo, hoặc 1 API, hoặc 1 màn hình. Nhân viên chỉ có khoảng ${workerTurns(team)} lượt cho một việc (mỗi lần đọc file, sửa file hay chạy lệnh là một lượt), nên việc ôm 5-6 file là chắc chắn hết lượt giữa chừng. Việc lớn hơn thì chia thành nhiều việc con (phạm vi quá ${MAX_SCOPE_ENTRIES} mục sẽ bị từ chối); cần thứ tự (migration rồi API rồi giao diện) thì giao các phần đó cho CÙNG một người, hệ thống sẽ chạy lần lượt.`,
         '- Trong mô tả việc con, kể đúng tên file cần đọc và cần sửa (lấy từ bản đồ file trong đề bài) để nhân viên khỏi dò thư mục.',

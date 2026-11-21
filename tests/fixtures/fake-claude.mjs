@@ -225,6 +225,11 @@ if (args.includes('--mcp-config') && !isWorkerWithTools) {
     // Lượt làm tiếp phiên cũ (--resume) có lời nhắc ngắn, không ghi team_id: nếu chỉ khai kế hoạch cho đúng một team thì dùng nó.
     const onlyPlan = Object.keys(plans).length === 1 ? Object.values(plans)[0] : null;
     const plan = plans[teamId] ?? (teamId ? null : onlyPlan) ?? JSON.parse(process.env.FAKE_PLAN ?? '[]');
+    // Trưởng nhóm phải đọc code trước khi giao việc (jobs.assign từ chối nếu chưa). FAKE_PLAN_NO_READ=1: bỏ bước đọc để thử lời từ chối.
+    if (!process.env.FAKE_PLAN_NO_READ) {
+      out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Grep', input: { pattern: 'admin-menu', path: 'src' } }] } });
+      out({ type: 'user', message: { content: [{ type: 'tool_result', content: 'src/a.css', is_error: false }] } });
+    }
     await call('get_team_workload', {});
     const replies = [];
     // FAKE_CONTEST: kế hoạch của việc lớn thi đấu skill (một lần gọi assign_contest thay vì assign_to_member).

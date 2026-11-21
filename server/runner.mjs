@@ -813,6 +813,11 @@ export class Runner extends EventEmitter {
       } catch {
         scopes = [];
       }
+      // Việc con của việc lớn: người khác đang sửa song song những file khác. Sửa lấn sang đó là xung đột khi gộp (việc lớn #65),
+      // và lượt duyệt sẽ không duyệt được (xem jobs.recordScopeDrift).
+      if (task.job_id && scopes.length) {
+        prompt = `${prompt}\n\n## Phạm vi của bạn\nChỉ sửa: ${scopes.join(', ')}. Các việc con khác của cùng việc lớn đang được người khác sửa song song; sửa file của họ sẽ xung đột khi gộp, và Trưởng nhóm sẽ không duyệt được bài.\n- Được tạo thêm file test đi kèm phần mình sửa.\n- Nếu thấy phần cần sửa (hàm, rule CSS, thành phần...) thật ra nằm ở file ngoài phạm vi: ĐỪNG sửa file đó. Làm phần trong phạm vi, rồi ghi vào "Điều còn dang dở" đúng file, chỗ cần sửa và lý do, để Trưởng nhóm giao cho đúng người.`;
+      }
       if (scopes.length === 0) scopes = allow;
       const map = scopes.length ? renderFileMap({ root: task.worktree, scopes }) : '';
       if (map) prompt = `${prompt}\n\n${map}`;
@@ -1314,6 +1319,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
         finished_at: now,
       });
       this.log(taskId, 'done', submitted ? `Đã nộp bài (${changedFiles.length} file thay đổi), chờ Trưởng nhóm duyệt.` : `Xong. ${changedFiles.length} file thay đổi.`);
+      if (submitted) await this.checkScopeDrift(taskId);
     } else if (this.escalationFor(task, res)) {
       // Việc hết số lượt mà chưa xong: có thể đánh giá độ khó đã quá thấp, nâng một bậc và làm tiếp.
       const next = this.escalationFor(task, res);
@@ -1375,6 +1381,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
           finished_at: now,
         });
         this.log(taskId, 'warn', `${reason} Đã nộp phần đã làm (${changedFiles.length} file) để Trưởng nhóm quyết định.`);
+        await this.checkScopeDrift(taskId);
         if (!this.stopped) await this.notifyJobs(taskId);
         this.schedule();
         return;
@@ -1411,6 +1418,21 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     if (!skipped?.length) return;
     const list = skipped.slice(0, 8).join(', ') + (skipped.length > 8 ? ', ...' : '');
     this.log(taskId, 'warn', `Không commit ${skipped.length} file ngoài thư mục của team (thường do công cụ tự sinh, ví dụ next dev sửa tsconfig.json): ${list}. Các file này vẫn nằm trong thư mục làm việc.`);
+  }
+
+  /**
+   * Bài nộp của việc con: so mọi file đã đổi trên nhánh với phạm vi đã khai (jobs.recordScopeDrift). Lỗi git thì bỏ qua, không chặn nộp bài.
+   */
+  async checkScopeDrift(taskId) {
+    const task = this.store.getTask(taskId);
+    if (!task?.job_id || !task.base_commit || !task.worktree) return;
+    try {
+      const out = await gitResult(task.worktree, ['diff', '--name-only', `${task.base_commit}..HEAD`]);
+      if (out.code !== 0) return;
+      this.jobs.recordScopeDrift(task, out.stdout.split('\n').map((l) => l.trim()).filter(Boolean));
+    } catch (err) {
+      this.log(taskId, 'warn', `Không so được file đã sửa với phạm vi: ${err.message}`);
+    }
   }
 
   /** Nhánh của việc có khác mã gốc không. Không có mã gốc hay không kiểm được thì coi như có (không đánh lỗi oan). */
