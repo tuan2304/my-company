@@ -91,8 +91,8 @@ async function branchAhead(projectRoot, task) {
  * Dữ kiện để chẩn đoán: nhánh có phần đã làm không, còn phiên/thư mục để làm tiếp không, có xử lý được không.
  * Lượt của Trưởng nhóm/Giám đốc không có nhánh riêng; chỉ cần còn phiên là làm tiếp được.
  */
-export async function factsFor({ store, projectRoot, task, force = false }) {
-  if (task.kind !== 'work') {
+export async function factsFor({ store, projectRoot, task, force = false, tech = null }) {
+  if (task.kind !== 'work' && task.kind !== 'mergefix') {
     return { hasWork: false, canResume: Boolean(task.session_id), ...leadRecoverability(store, task, { force }) };
   }
   const ahead = await branchAhead(projectRoot, task);
@@ -100,6 +100,8 @@ export async function factsFor({ store, projectRoot, task, force = false }) {
   return {
     hasWork: ahead > 0,
     canResume: Boolean(task.session_id) && worktreeExists,
+    // Còn chuyển cho Team Kỹ thuật được không (chủ bấm tay thì không giới hạn số lần).
+    techAvailable: task.kind === 'work' && Boolean(tech) && !tech.blockReason(task, { auto: false }),
     ...workRecoverability(store, task),
   };
 }
@@ -111,10 +113,10 @@ export function evidenceOf(store, id) {
 }
 
 /** Thông tin cho màn hình xử lý lỗi: chẩn đoán, vài dòng nhật ký gần nhất, và phần nhân viên đã làm (nếu có). */
-export async function inspectFailure({ store, projectRoot, id }) {
+export async function inspectFailure({ store, projectRoot, id, tech = null }) {
   const task = store.getTask(id);
   if (!task) throw new UserError('Không có việc này.');
-  const facts = await factsFor({ store, projectRoot, task });
+  const facts = await factsFor({ store, projectRoot, task, tech });
   const diagnosis = diagnose(task, facts);
   const evidence = evidenceOf(store, id);
   let work = null;
@@ -176,6 +178,10 @@ async function apply(runner, current, { action, note }) {
         result: `(Bạn đã nhận phần nhân viên làm dở. Lý do dừng: ${current.error ?? 'không rõ'})`,
       });
       runner.log(id, 'recover', `Chủ chọn: Nhận phần đã làm (${files.length} file).${submitted ? ' Đã nộp bài, chờ Trưởng nhóm duyệt.' : ''}`);
+      break;
+    }
+    case 'technician': {
+      await runner.tech.handOff(current, { note, auto: false });
       break;
     }
     case 'skip': {
@@ -246,7 +252,7 @@ export async function recoverTask(runner, id, { action, guidance } = {}) {
   runner.recovering.add(id);
   try {
     const current = store.getTask(id);
-    const facts = await factsFor({ store, projectRoot: runner.cfg.projectRoot, task: current });
+    const facts = await factsFor({ store, projectRoot: runner.cfg.projectRoot, task: current, tech: runner.tech });
     if (!facts.recoverable) throw new UserError(facts.blockedReason);
     const diagnosis = diagnose(current, facts);
     const option = diagnosis.options.find((o) => o.action === action);
@@ -260,7 +266,7 @@ export async function recoverTask(runner, id, { action, guidance } = {}) {
     // Việc lớn/yêu cầu đã kết luận thì mở lại trước. Nếu bước xử lý hỏng giữa chừng thì hoàn tác.
     const undo = await reopenParent(runner, facts);
     try {
-      if (current.kind === 'work') await apply(runner, current, { action, note });
+      if (current.kind === 'work' || current.kind === 'mergefix') await apply(runner, current, { action, note });
       else applyLead(runner, current, { action, note });
     } catch (err) {
       await undo();

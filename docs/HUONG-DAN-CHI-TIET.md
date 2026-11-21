@@ -84,6 +84,25 @@ Việc "làm" bị lỗi (hết lượt, quá giờ, tiến trình thoát, Trư�
 - **Việc con của việc lớn**: nếu việc lớn còn đang chạy, bạn cứu được ngay. Nếu việc lớn đã kết thúc ở "Cần bạn xem" hoặc "Lỗi", xử lý việc con sẽ **mở lại việc lớn**; xong thì hệ thống gộp lại sang nhánh mới `company/job<số>-2` (nhánh gộp cũ vẫn giữ). Việc lớn lỗi vì Trưởng nhóm chưa chia được việc thì có nút **Cho Trưởng nhóm lập kế hoạch lại**. Việc lớn nằm trong một yêu cầu cũng cứu được như vậy, miễn yêu cầu đang chạy, cần xem hoặc lỗi (xem bên dưới).
 - Việc lỗi, việc lớn lẻ lỗi và yêu cầu lỗi đều vào khối "Cần bạn quyết" và có **thông báo đẩy** như kế hoạch chờ duyệt.
 
+#### Team Kỹ thuật (đội cứu hộ)
+
+Team Kỹ thuật (`teams/technical`, mặc định có **Kiên** và **Trí**) dùng model mạnh nhất (`opus`, suy luận `high`, 80 lượt, 60 phút). Team này **không tham gia giao việc**: không có Trưởng nhóm, Giám đốc không giao việc cho họ, Trưởng nhóm không chia việc con cho họ, đồng nghiệp không hỏi được họ, và bạn cũng không giao việc lẻ cho họ. Kỹ thuật viên ngồi trong **Phòng Kỹ thuật** ở tầng 2 của văn phòng.
+
+Họ chỉ nhận **ca lỗi**, theo thứ tự sau khi hệ thống đã tự cứu hết cách:
+
+1. **Việc lỗi**: tiến trình thoát hai lần, Claude báo lỗi, lỗi nội bộ, hết lượt hoặc quá giờ sau khi đã tự làm tiếp, "báo có file mà nhánh trống". Với việc con, hệ thống **tự giao lại cho đồng nghiệp trước**; vẫn lỗi mới tới Kỹ thuật.
+2. **Bị Trưởng nhóm trả bài hết số lần**: kỹ thuật viên sửa theo nhận xét lần cuối rồi nộp lại.
+3. **Xung đột khi gộp nhánh**: gộp việc con của việc lớn, ghép kết quả các team của yêu cầu, hoặc dựng mã gốc cho việc phụ thuộc.
+
+Cách làm:
+
+- **Tiếp quản đúng việc đang lỗi**, không tạo việc mới: kỹ thuật viên làm tiếp trên phần người trước đã làm (cùng nhánh), phiên mới, kèm **hồ sơ ca lỗi** (lỗi gì, hệ thống đã thử gì, nhật ký cuối, nhận xét của Trưởng nhóm, báo cáo lần cuối). Họ chỉ được sửa trong **phạm vi của việc gốc** (thư mục team gốc, phạm vi việc con) và theo quy tắc của vai trò gốc. Bài nộp đi qua Trưởng nhóm duyệt như thường; Trưởng nhóm thấy rõ "kỹ thuật viên, tiếp quản việc của ...".
+- **Gỡ xung đột**: hệ thống gộp sẵn nhánh bị xung đột vào một thư mục làm việc (còn dấu `<<<<<<<`), kỹ thuật viên gỡ sao cho giữ đủ ý của cả hai phía, chạy test, rồi hệ thống commit và **gộp lại bằng nhánh đã gỡ**. Trong lúc gỡ, việc lớn/yêu cầu ở trạng thái "Kỹ thuật đang gỡ xung đột". Còn sót dấu xung đột thì hệ thống không commit và trả về cho bạn.
+- **Mỗi việc chỉ tự chuyển một lần** (mỗi nhánh xung đột một lần, tối đa ba lần cho một việc lớn/yêu cầu) để không tốn quá nhiều hạn mức Pro. Kỹ thuật viên cũng không cứu được thì việc mới vào "Cần bạn quyết"; khối xử lý lỗi ghi rõ "Kỹ thuật viên ... đã tiếp quản mà vẫn lỗi". Thông báo đẩy "việc bị lỗi" chỉ gửi khi việc thật sự về tay bạn.
+- Không chuyển: lỗi do máy hoặc cấu hình (không có lệnh claude, engine không hỗ trợ, nhân viên bị xóa), lượt của Trưởng nhóm/Giám đốc (đó là việc giao việc/đánh giá), Trưởng nhóm không kết luận được, việc thi đấu skill.
+- **Nút tay**: khối xử lý lỗi của việc có **Chuyển cho Kỹ thuật** (nhận lời dặn, bấm được cả khi đã chuyển một lần). Việc lớn/yêu cầu dừng vì xung đột có **Nhờ Kỹ thuật gỡ xung đột**.
+- **Bật/tắt**: nút **Kỹ thuật: tự cứu / Kỹ thuật: tắt** ở thanh trên cùng (hoặc biến môi trường `COMPANY_TECH_AUTO=0`). Tắt thì việc lỗi về thẳng tay bạn như trước, các nút tay vẫn dùng được.
+
 #### Khi Trưởng nhóm hoặc Giám đốc bị lỗi
 
 Lượt **lập kế hoạch** của Trưởng nhóm, **lập kế hoạch** và **kiểm tra** của Giám đốc cũng có khối xử lý lỗi riêng (mở lượt đó trong danh sách "Lượt của Trưởng nhóm / Giám đốc"). Phương án: **Chạy lại, làm tiếp phiên cũ**, **Nâng model rồi chạy lại** (chỉ hiện khi còn model mạnh hơn), **Chạy lại từ đầu**; cả ba nhận lời dặn của bạn và cho thêm lượt, thời gian. Chạy lại là **cùng một lượt** được xếp hàng lại (không đẻ thêm lượt); việc lớn hoặc yêu cầu đã kết thúc vì lỗi này sẽ được mở lại và đi tiếp. Lượt **duyệt bài** của Trưởng nhóm không có nút riêng: nếu nó lỗi hai lần thì bài nộp bị đánh dấu lỗi và bạn quyết ở bài nộp đó (ví dụ "Nhận phần đã làm" để Trưởng nhóm duyệt lại).
@@ -99,7 +118,7 @@ Mở một yêu cầu đang ở "Lỗi" hoặc "Cần bạn xem" sẽ thấy kh�
 | Việc của team **chờ bạn quyết định** (việc nó phụ thuộc không xong) | Việc phụ thuộc không bị đánh lỗi dây chuyền nữa (nó chưa chạy lượt nào). Với từng việc như vậy có hai nút: **Chạy trên phần đã có** (gốc là phần đã duyệt của các việc nó chờ, còn lại là mã gốc của yêu cầu) hoặc **Hủy**. Cứu được việc gốc thì việc chờ tự chạy tiếp như cũ. |
 | Giám đốc kiểm tra mà không kết luận | Chạy lại lượt kiểm tra (như trên). |
 | Giám đốc đánh giá chưa đạt | **Vẫn nhận kết quả để duyệt**: chuyển sang chờ bạn duyệt kết quả như bình thường. |
-| Ghép kết quả các team bị xung đột | Chỉ giải thích và liệt kê file xung đột; hai team sửa trùng chỗ nên cần bạn gộp tay các nhánh `company/job…` trong dự án hoặc dừng yêu cầu. |
+| Ghép kết quả các team bị xung đột | Bình thường Team Kỹ thuật đã tự gỡ (xem trên); tới đây là khi tự chuyển đang tắt hoặc kỹ thuật viên không gỡ được. **Nhờ Kỹ thuật gỡ xung đột**: ghép lại và giao chỗ xung đột cho kỹ thuật viên. Hoặc tự gộp tay các nhánh `company/job…` trong dự án, hoặc dừng yêu cầu. |
 
 Yêu cầu đã **dừng**, **không duyệt** hoặc **hoàn thành** thì không mở lại được.
 

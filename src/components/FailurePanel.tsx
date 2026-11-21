@@ -21,6 +21,7 @@ const HEADING: Record<Task['kind'], string> = {
   dplan: 'Giám đốc lập kế hoạch bị lỗi',
   dreview: 'Giám đốc kiểm tra bị lỗi',
   answer: 'Lượt trả lời câu hỏi bị lỗi',
+  mergefix: 'Kỹ thuật viên gỡ xung đột không thành',
 };
 
 /** Người sẽ nhận lời dặn của bạn. */
@@ -29,6 +30,7 @@ function whoOf(task: Task | undefined, epic: Epic | undefined): string {
   if (!task) return 'nhân viên';
   if (task.kind === 'dplan' || task.kind === 'dreview') return 'Giám đốc';
   if (task.kind === 'plan' || task.kind === 'review') return 'Trưởng nhóm';
+  if (task.kind === 'mergefix' || task.tech_from) return 'kỹ thuật viên';
   return 'nhân viên';
 }
 
@@ -82,7 +84,9 @@ export default function FailurePanel({ task, epic, onSelectJob }: Props) {
   if (!info) return null;
   const d = info.diagnosis;
   const wantsGuidance = Boolean(choice?.guidance);
-  const isWork = !epic && (task?.kind ?? 'work') === 'work';
+  const isWork = !epic && ['work', 'mergefix'].includes(task?.kind ?? 'work');
+  // Lời dặn khi chuyển cho Kỹ thuật là gửi kỹ thuật viên, không phải người làm gốc.
+  const target = choice?.action === 'technician' ? 'kỹ thuật viên' : who;
   const badJobs = d.badJobs ?? [];
   // Phương án nên chọn (thường là "Làm tiếp") đứng đầu để bấm được ngay.
   const options = [...d.options].sort((a, b) => Number(b.action === d.recommended) - Number(a.action === d.recommended));
@@ -176,7 +180,7 @@ export default function FailurePanel({ task, epic, onSelectJob }: Props) {
           <p>{choice.hint}</p>
           {wantsGuidance && (
             <label>
-              Lời dặn thêm cho {who}{choice.guidance === 'recommended' ? ' (nên có)' : ' (không bắt buộc)'}
+              Lời dặn thêm cho {target}{choice.guidance === 'recommended' ? ' (nên có)' : ' (không bắt buộc)'}
               <textarea
                 value={guidance}
                 onChange={(e) => setGuidance(e.target.value)}

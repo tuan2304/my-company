@@ -24,7 +24,8 @@ const LEVEL_OPTIONS: { value: Level; label: string }[] = [
 
 export default function TaskForm({ teams, engines = [], disabled, onCreated }: Props) {
   // Trưởng nhóm không nhận việc lẻ (không tự viết code): chỉ nhận việc lớn của cả team.
-  const members = teams.flatMap((team) => team.members.filter((m) => !m.isLead).map((m) => ({ ...m, team: team.name })));
+  // Kỹ thuật viên không nhận việc giao (chỉ nhận ca lỗi do hệ thống chuyển tới).
+  const members = teams.filter((team) => team.kind !== 'technical').flatMap((team) => team.members.filter((m) => !m.isLead).map((m) => ({ ...m, team: team.name })));
   const [member, setMember] = useState('');
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');

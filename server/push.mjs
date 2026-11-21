@@ -144,6 +144,8 @@ export class PushService {
     const before = this.last.get(key);
     this.last.set(key, row.status);
     if (before === row.status) return;
+    // Việc lỗi mà hệ thống sẽ tự chuyển cho Team Kỹ thuật thì chưa cần bạn: chỉ báo khi kỹ thuật viên cũng không cứu được.
+    if (kind === 'task' && row.status === 'failed' && this.runner.tech?.blockReason?.(row, { auto: true }) === null) return;
     let request;
     if (kind === 'epic') [request] = ownerRequests([row], []);
     else if (kind === 'job') [request] = ownerRequests([], [row]);

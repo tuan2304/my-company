@@ -14,7 +14,7 @@ import { knownFailuresLine } from './project.mjs';
  */
 
 const EPIC_TERMINAL = ['done', 'attention', 'failed', 'stopped', 'rejected'];
-const JOB_OPEN = ['draft', 'waiting', 'planning', 'running', 'integrating'];
+const JOB_OPEN = ['draft', 'waiting', 'planning', 'running', 'integrating', 'fixing'];
 const MAX_JOBS = 6;
 const MAX_REPLANS = 2;
 export const MAX_REWORK_ROUNDS = 1;
@@ -324,6 +324,7 @@ export class Epics {
     const epic = this.store.getEpic(id);
     if (!epic || EPIC_TERMINAL.includes(epic.status)) return epic;
     this.update(id, { status: 'stopped', error: reason, finished_at: Date.now() });
+    this.r.tech.stopFixesFor('epic', id);
     for (const t of this.store.epicTasks(id)) {
       if (['queued', 'running', 'paused_quota', 'waiting_answer'].includes(t.status)) this.r.stop(t.id);
     }
@@ -523,9 +524,11 @@ export class Epics {
     let result;
     try {
       const baseCommit = round === 0 ? epic.base_commit : await resolveRef(this.r.cfg.projectRoot, epic.merge_branch);
+      const branches = (partial ? usableJobs(epic, jobs) : jobs.filter((j) => j.round === round)).map((j) => j.merge_branch).filter(Boolean);
       result = await integrateBranches({
         projectRoot: this.r.cfg.projectRoot, worktreesDir: this.r.cfg.worktreesDir, name, baseCommit,
-        branches: (partial ? usableJobs(epic, jobs) : jobs.filter((j) => j.round === round)).map((j) => j.merge_branch).filter(Boolean),
+        // Nhánh nào kỹ thuật viên đã gỡ xung đột thì ghép bản đã gỡ.
+        branches: await this.r.tech.substitute(epic, branches),
       });
     } catch (err) {
       this.finishEpic(epic, { status: 'attention', summary: this.buildSummary(epic, jobs), error: `Không ghép được kết quả các team: ${err.message}` });
@@ -533,10 +536,11 @@ export class Epics {
     }
     const summary = this.buildSummary(epic, jobs);
     if (!result.ok) {
-      this.finishEpic(epic, {
-        status: 'attention', summary, conflict_files: JSON.stringify(result.conflictFiles),
-        error: `Xung đột khi ghép kết quả các team (nhánh ${result.failedBranch}). File xung đột: ${result.conflictFiles.join(', ') || '(không rõ)'}.`,
-      });
+      const error = `Xung đột khi ghép kết quả các team (nhánh ${result.failedBranch}). File xung đột: ${result.conflictFiles.join(', ') || '(không rõ)'}.`;
+      // Nhờ kỹ thuật viên gỡ (nếu được): yêu cầu chờ ở "fixing", gỡ xong thì ghép lại.
+      this.update(epicId, { summary });
+      if (await this.r.tech.onConflict({ scope: 'epic', id: epicId, result, error, partial })) return;
+      this.finishEpic(this.store.getEpic(epicId), { status: 'attention', summary, conflict_files: JSON.stringify(result.conflictFiles), error });
       return;
     }
     this.update(epicId, { status: 'reviewing', merge_branch: result.branch, merge_worktree: result.dir, summary });

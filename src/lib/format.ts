@@ -5,6 +5,7 @@ export const EPIC_STATUS_LABEL: Record<EpicStatus, string> = {
   awaiting_plan: 'Chờ bạn duyệt kế hoạch',
   running: 'Các team đang làm',
   integrating: 'Đang ghép kết quả',
+  fixing: 'Kỹ thuật đang gỡ xung đột',
   reviewing: 'Giám đốc đang kiểm tra',
   awaiting_result: 'Chờ bạn duyệt kết quả',
   done: 'Hoàn thành',
@@ -22,6 +23,7 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   running: 'Đang làm',
   awaiting_choice: 'Chờ bạn chọn bản',
   integrating: 'Đang gộp nhánh',
+  fixing: 'Kỹ thuật đang gỡ xung đột',
   done: 'Xong',
   attention: 'Cần bạn xem',
   failed: 'Lỗi',
@@ -35,6 +37,7 @@ export const TASK_KIND_LABEL: Record<TaskKind, string> = {
   dplan: 'Giám đốc lập kế hoạch',
   dreview: 'Giám đốc kiểm tra',
   answer: 'Trả lời câu hỏi',
+  mergefix: 'Gỡ xung đột',
 };
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
@@ -63,6 +66,7 @@ export const KIND_LABEL: Record<string, string> = {
   triage: 'Độ khó',
   escalate: 'Nâng bậc',
   recover: 'Chủ quyết',
+  tech: 'Kỹ thuật',
   system: 'Hệ thống',
   start: 'Bắt đầu',
   say: 'Nói',

@@ -14,7 +14,8 @@ import { looksLikeQuotaText, nextRetryAt, parseRateLimitEvent } from './quota.mj
 import { ANSWER_MAX_TURNS, Questions } from './questions.mjs';
 import { composeSkillPack } from './skills.mjs';
 import { knownFailuresLine } from './project.mjs';
-import { findMember } from './teams.mjs';
+import { findMember, isTechnicalTeam } from './teams.mjs';
+import { Technicians } from './technician.mjs';
 import { nextTier, triageTask } from './triage.mjs';
 import { checkRepo, commitWorktree, createWorktree, ensureScratchDir, git, gitResult, linkDirs, linkedDirs } from './worktree.mjs';
 import { SCRATCH_DIR } from './path-guard.mjs';
@@ -41,10 +42,26 @@ export function stackMatches(project, key) {
   return (project?.stack ?? []).some((s) => s.toLowerCase().includes(wanted));
 }
 
-export function buildSystemPrompt({ member, team, role, project, canAsk = false, skills = [], skillMode = 'tool' }) {
+/**
+ * `takeover` (Team Kỹ thuật, xem technician.mjs): { team, role } là team và vai trò GỐC của việc mà kỹ thuật viên tiếp quản (phạm vi file
+ * và quy tắc của vai trò gốc vẫn áp dụng), hoặc { merge: true } cho ca gỡ xung đột gộp nhánh (sửa được mọi nơi cần để gỡ xung đột).
+ */
+export function buildSystemPrompt({ member, team, role, project, canAsk = false, skills = [], skillMode = 'tool', takeover = null }) {
   const parts = [`Bạn là ${member.name}, ${role.title} của ${team.name} trong một công ty phần mềm.`];
   if (role.body) parts.push(role.body);
-  const notes = Object.entries(role.stack_notes ?? {})
+  if (takeover?.team) {
+    team = takeover.team;
+    const origin = takeover.role;
+    parts.push(
+      [
+        `## Việc bạn đang tiếp quản (của ${team.name}${origin ? `, vai trò ${origin.title}` : ''})`,
+        'Bạn làm thay người gốc nên phải theo đúng phạm vi thư mục của team đó và quy tắc của vai trò gốc dưới đây.',
+        origin?.body ? `\n${origin.body}` : '',
+      ].filter(Boolean).join('\n'),
+    );
+  }
+  const noteSources = { ...(takeover?.role?.stack_notes ?? {}), ...(role.stack_notes ?? {}) };
+  const notes = Object.entries(noteSources)
     .filter(([key]) => stackMatches(project, key))
     .map(([, text]) => String(text).trim())
     .filter(Boolean);
@@ -56,11 +73,15 @@ export function buildSystemPrompt({ member, team, role, project, canAsk = false,
     const lines = ['## Hồ sơ dự án'];
     if (project.name) lines.push(`- Tên: ${project.name}`);
     if (project.stack.length) lines.push(`- Công nghệ: ${project.stack.join(', ')}`);
-    const own = project.folders[team.id];
-    if (own?.length) lines.push(`- Thư mục thuộc team của bạn (chỉ sửa trong đây): ${describeFolders(own)}`);
-    else if (team.requiresFolders) lines.push('- Hồ sơ chưa khai thư mục cho team của bạn nên bạn KHÔNG ghi được file nào. Nếu việc cần ghi file, hãy dừng và báo lại điều này.');
-    const others = Object.entries(project.folders).filter(([id, list]) => id !== team.id && list.length);
-    for (const [id, list] of others) lines.push(`- Thư mục của ${id} (không tự ý sửa): ${describeFolders(list)}`);
+    if (takeover?.merge) {
+      lines.push('- Đây là ca gỡ xung đột gộp nhánh: được sửa mọi file cần để gỡ xung đột, nhưng chỉ sửa đúng chỗ cần.');
+    } else {
+      const own = project.folders[team.id];
+      if (own?.length) lines.push(`- Thư mục thuộc team ${takeover?.team ? 'của việc này' : 'của bạn'} (chỉ sửa trong đây): ${describeFolders(own)}`);
+      else if (team.requiresFolders) lines.push('- Hồ sơ chưa khai thư mục cho team của bạn nên bạn KHÔNG ghi được file nào. Nếu việc cần ghi file, hãy dừng và báo lại điều này.');
+      const others = Object.entries(project.folders).filter(([id, list]) => id !== team.id && list.length);
+      for (const [id, list] of others) lines.push(`- Thư mục của ${id} (không tự ý sửa): ${describeFolders(list)}`);
+    }
     const commands = Object.entries(project.commands);
     if (commands.length) lines.push(`- Lệnh: ${commands.map(([k, v]) => `${k} = ${v}`).join('; ')}`);
     const failLine = knownFailuresLine(project);
@@ -239,6 +260,7 @@ export class Runner extends EventEmitter {
     this.jobs = new Jobs(this);
     this.epics = new Epics(this);
     this.questions = new Questions(this);
+    this.tech = new Technicians(this);
   }
 
   /** Gọi một lần khi khởi động: việc đang chạy dở (do máy chủ tắt) được xếp hàng lại. */
@@ -311,6 +333,7 @@ export class Runner extends EventEmitter {
       manualPause: this.manualPause,
       engines: this.engines.map((e) => ({ id: e.id, label: e.label, blockedUntil: this.blockedUntil(e.id) })),
       rateLimit: this.store.getState('rate_limit'),
+      techAuto: this.tech.auto,
     };
   }
 
@@ -451,6 +474,9 @@ export class Runner extends EventEmitter {
     }
     const found = findMember(this.getTeams(), member);
     if (!found) throw new UserError(`Không có nhân viên tên "${member}".`);
+    if (isTechnicalTeam(found.team)) {
+      throw new UserError(`${found.member.name} là kỹ thuật viên: Team Kỹ thuật không nhận việc giao, chỉ nhận ca lỗi do hệ thống chuyển tới.`);
+    }
     if (found.isLead) {
       throw new UserError(`${found.member.name} là Trưởng nhóm, chỉ nhận việc lớn của cả team (Trưởng nhóm không tự viết code). Hãy giao việc lớn cho team, hoặc giao việc lẻ cho một nhân viên.`);
     }
@@ -514,7 +540,7 @@ export class Runner extends EventEmitter {
 
   /** Engine này có làm được loại lượt này không? Lượt của Trưởng nhóm/Giám đốc cần công cụ MCP của công ty. */
   engineCanRun(engine, task) {
-    return task.kind === 'work' || task.kind === 'answer' || engine.capabilities.mcp;
+    return task.kind === 'work' || task.kind === 'mergefix' || task.kind === 'answer' || engine.capabilities.mcp;
   }
 
   blockedUntil(id, now = Date.now()) {
@@ -626,8 +652,11 @@ export class Runner extends EventEmitter {
       this.log(taskId, 'error', `Lỗi khi xử lý câu hỏi giữa nhân viên: ${err.message}`);
     }
     let run = Promise.resolve();
-    if (task.epic_id) run = this.epics.afterChange(taskId);
+    if (task.kind === 'mergefix') run = this.tech.afterMergeFix(task);
+    else if (task.epic_id) run = this.epics.afterChange(taskId);
     else if (task.job_id) run = this.jobs.afterChange(taskId);
+    // Việc lẻ lỗi (đã tự thử lại hết cách): chuyển cho Team Kỹ thuật. Việc con thì Jobs.afterChange lo (sau khi thử tự giao lại).
+    else if (task.kind === 'work' && task.status === 'failed') run = this.tech.autoHandOff(task).then((moved) => moved && this.schedule());
     return run.catch((err) => this.log(taskId, 'error', `Lỗi khi cập nhật việc lớn hoặc yêu cầu: ${err.message}`));
   }
 
@@ -674,7 +703,11 @@ export class Runner extends EventEmitter {
     fs.mkdirSync(runDir, { recursive: true });
 
     if (task.kind === 'answer') return this.launchAnswer({ task, found, project, state, resume, runDir });
-    if (task.kind !== 'work') return this.launchLead({ task, found, project, state, resume, runDir });
+    if (task.kind !== 'work' && task.kind !== 'mergefix') return this.launchLead({ task, found, project, state, resume, runDir });
+    const mergeFix = task.kind === 'mergefix';
+    // Kỹ thuật viên tiếp quản việc của team khác: phạm vi file, quy tắc vai trò, skill theo công nghệ lấy từ team/vai trò gốc.
+    const takeover = mergeFix ? { merge: true } : this.takeoverOf(task, found);
+    const scopeTeam = takeover?.team ?? team;
 
     // Tự đánh giá độ khó một lần cho việc chưa có độ khó (xem triage.mjs).
     if (task.level === 'auto') {
@@ -714,6 +747,7 @@ export class Runner extends EventEmitter {
     };
 
     if (!task.worktree) {
+      const fixInfo = mergeFix ? JSON.parse(task.merge_fix ?? 'null') : null;
       const wt = await createWorktree({
         projectRoot: this.cfg.projectRoot,
         worktreesDir: this.cfg.worktreesDir,
@@ -721,10 +755,12 @@ export class Runner extends EventEmitter {
         taskId: task.id,
         links: project?.worktreeLinks,
         copies: project?.worktreeCopies,
-        baseCommit: task.job_id ? this.store.getJob(task.job_id)?.base_commit ?? undefined : undefined,
+        baseCommit: fixInfo?.mergedCommit ?? (task.job_id ? this.store.getJob(task.job_id)?.base_commit ?? undefined : undefined),
         startFrom: task.start_from || null,
       });
       task = this.update(task.id, { worktree: wt.dir, branch: wt.branch, base_commit: wt.baseCommit, start_from: null });
+      // Ca gỡ xung đột: gộp sẵn nhánh bị xung đột (chưa commit) để kỹ thuật viên gỡ.
+      if (mergeFix) await this.tech.prepareMergeFix(task);
       const extras = [
         ...(wt.startedFrom ? [`bắt đầu từ bài dở trên ${wt.startedFrom}`] : []),
         ...(wt.linked.length ? [`nối ${wt.linked.join(', ')}`] : []),
@@ -740,7 +776,8 @@ export class Runner extends EventEmitter {
     const addDirs = linked.map((l) => l.real);
 
     // Công cụ hỏi người khác (qua MCP). Không có địa chỉ API (chạy ngoài máy chủ) thì nhân viên làm việc như cũ, không hỏi được.
-    const canAsk = Boolean(this.apiUrl) && state.engine.capabilities.mcp;
+    // Kỹ thuật viên không hỏi ai (không thuộc team của việc, không liên quan giao việc): tự quyết và ghi giả định.
+    const canAsk = Boolean(this.apiUrl) && state.engine.capabilities.mcp && !isTechnicalTeam(team);
     let mcpConfigFile = null;
     const askTools = canAsk ? toolsForKind('work').map((t) => t.name) : [];
     if (canAsk) {
@@ -765,14 +802,15 @@ export class Runner extends EventEmitter {
     // Hook chặn cứng file ngoài phạm vi: nhân viên chỉ sửa được trong thư mục của team (nếu hồ sơ có khai).
     const settingsFile = path.join(runDir, 'settings.json');
     fs.writeFileSync(settingsFile, JSON.stringify(state.engine.guardSettings(path.join(this.cfg.toolDir, 'server', 'path-guard.mjs')), null, 2));
-    const allow = project?.folders?.[team.id] ?? [];
+    const allow = mergeFix ? [] : project?.folders?.[scopeTeam.id] ?? [];
     // Team chỉ ghi tài liệu (requires_folders): chưa khai thư mục thì không ghi được gì, thay vì ghi được mọi nơi.
-    const guardMode = team.requiresFolders ? 'scoped' : 'worker';
+    const guardMode = !mergeFix && scopeTeam.requiresFolders ? 'scoped' : 'worker';
 
     const pack = composeSkillPack({
       libraryDir: path.join(this.cfg.skillsDir, 'library'),
       lockFile: path.join(this.cfg.toolDir, 'skills.lock'),
-      role,
+      // Kỹ thuật viên tiếp quản: thêm skill theo công nghệ của vai trò gốc (để làm đúng kiểu của team đó).
+      role: takeover?.role ? { ...role, stack_skills: { ...(takeover.role.stack_skills ?? {}), ...(role.stack_skills ?? {}) } } : role,
       project,
       outDir: path.join(runDir, 'plugin'),
       ...this.contestSkills(task),
@@ -782,7 +820,7 @@ export class Runner extends EventEmitter {
 
     // Viết system prompt sau khi biết skill nào thật sự được nạp, để dặn agent dùng đúng các skill đó.
     const systemFile = path.join(runDir, 'system.md');
-    fs.writeFileSync(systemFile, buildSystemPrompt({ member, team, role, project, canAsk, skills: pack.loaded, skillMode: state.engine.skillMode }), 'utf8');
+    fs.writeFileSync(systemFile, buildSystemPrompt({ member, team, role, project, canAsk, skills: pack.loaded, skillMode: state.engine.skillMode, takeover }), 'utf8');
 
     const args = state.engine.taskArgs({
       task, role: runRole, project, systemFile, pluginDir: pack.dir, resume, settingsFile, mcpConfigFile, mcpTools: askTools, addDirs,
@@ -1210,7 +1248,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     const project = this.getProject();
     const res = state.result;
     const now = Date.now();
-    const leadRun = task.kind !== 'work';
+    const leadRun = task.kind !== 'work' && task.kind !== 'mergefix';
 
     const usage = res?.usage ?? {};
     const totals = {
@@ -1277,6 +1315,14 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       const open = this.store.openQuestions(taskId).length;
       this.update(taskId, { ...totals, status: open ? 'waiting_answer' : 'queued', turns: res?.num_turns ?? task.turns, error: null });
       this.log(taskId, 'question', open ? `Đang chờ ${open} câu trả lời, chưa nộp bài.` : 'Câu trả lời đã có sẵn, xếp hàng làm tiếp.');
+    } else if (succeeded && task.kind === 'mergefix' && (await this.tech.unresolved(task)).length) {
+      const left = await this.tech.unresolved(task);
+      const reason = `Kỹ thuật viên báo xong nhưng còn dấu xung đột trong ${left.length} file: ${shorten(left.join(', '), 300)}.`;
+      this.update(taskId, {
+        ...totals, status: 'failed', failure_code: 'error_result', error: reason, result: maskSecrets(String(res.result ?? '')),
+        turns: res.num_turns ?? task.turns, finished_at: now,
+      });
+      this.log(taskId, 'error', reason);
     } else if (succeeded) {
       let changedFiles = [];
       try {
@@ -1402,12 +1448,27 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
   }
 
   /**
+   * Việc do kỹ thuật viên tiếp quản (tech_from): team và vai trò gốc của việc, để giữ phạm vi file và quy tắc của vai trò đó.
+   * Việc thường thì null.
+   */
+  takeoverOf(task, found) {
+    if (!task.tech_from || !isTechnicalTeam(found.team)) return null;
+    const team = this.getTeams().find((t) => t.id === task.team);
+    if (!team) return null;
+    const origin = findMember(this.getTeams(), task.tech_from);
+    return { team, role: origin && origin.team.id === team.id ? origin.role : null };
+  }
+
+  /**
    * Phạm vi được commit của việc: thư mục của team trong hồ sơ dự án (cùng luật với hook chặn file). Không tìm ra team thì không lọc.
    * `written`: file nhân viên ghi bằng công cụ trong lượt này, luôn được commit (chỉ thay đổi do lệnh khác sinh ra mới bị bỏ).
    */
   commitScope(task, project, state) {
-    const found = findMember(this.getTeams(), task.member);
-    if (!found) return null;
+    if (task.kind === 'mergefix') return null; // gỡ xung đột: commit mọi file của lần gộp
+    // Theo team GỐC của việc (cột team), không theo người đang làm: kỹ thuật viên tiếp quản vẫn chỉ commit trong phạm vi team đó.
+    const team = this.getTeams().find((t) => t.id === task.team) ?? findMember(this.getTeams(), task.member)?.team;
+    if (!team) return null;
+    const found = { team };
     const written = [...(state?.written ?? [])]
       .map((p) => path.relative(task.worktree, path.resolve(task.worktree, p)).split(path.sep).join('/'))
       .filter((rel) => rel && !rel.startsWith('..'));

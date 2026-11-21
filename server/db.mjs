@@ -206,6 +206,13 @@ const EXTRA_COLUMNS = [
   ['start_from', 'TEXT'],
   // File đã sửa nằm ngoài phạm vi khai báo của việc con (JSON [{ file, owner: { id, member } | null }]), tính lúc nộp bài. Xem jobs.recordScopeDrift.
   ['scope_drift', 'TEXT'],
+  // Team Kỹ thuật (xem technician.mjs):
+  //   tech_from      người làm gốc khi kỹ thuật viên tiếp quản việc lỗi (cột member là kỹ thuật viên đang làm)
+  //   tech_handoffs  số lần việc đã được chuyển cho kỹ thuật viên (hệ thống chỉ tự chuyển một lần)
+  //   merge_fix      ca gỡ xung đột gộp nhánh (kind = 'mergefix'), JSON: { scope, id, failedBranch, sourceCommit, mergedCommit, conflictFiles, ... }
+  ['tech_from', 'TEXT'],
+  ['tech_handoffs', 'INTEGER NOT NULL DEFAULT 0'],
+  ['merge_fix', 'TEXT'],
 ];
 
 // Cột thêm cho bảng jobs ở giai đoạn 3: việc lớn của team nằm trong một yêu cầu, có thể phụ thuộc việc khác.
@@ -217,6 +224,13 @@ const JOB_EXTRA_COLUMNS = [
   ['round', 'INTEGER NOT NULL DEFAULT 0'],
   // Thi đấu skill (JSON): hai bộ skill, hai bài dự thi, ảnh chụp và kết quả chọn. Xem contest.mjs.
   ['contest', 'TEXT'],
+  // Nhánh đã được kỹ thuật viên gỡ xung đột (JSON, xem technician.mjs): lần gộp sau dùng nhánh đã gỡ thay cho nhánh gốc.
+  ['merge_fixes', 'TEXT'],
+];
+
+// Cột thêm cho bảng epics.
+const EPIC_EXTRA_COLUMNS = [
+  ['merge_fixes', 'TEXT'],
 ];
 
 const SCHEDULE_COLUMNS = new Set([
@@ -225,12 +239,12 @@ const SCHEDULE_COLUMNS = new Set([
 
 const EPIC_COLUMNS = new Set([
   'status', 'contract', 'plan_summary', 'plan_feedback', 'result_feedback', 'verdict', 'final_report', 'summary',
-  'error', 'merge_branch', 'merge_worktree', 'conflict_files', 'plan_task_id', 'round', 'replans', 'finished_at',
+  'error', 'merge_branch', 'merge_worktree', 'conflict_files', 'plan_task_id', 'round', 'replans', 'finished_at', 'merge_fixes',
 ]);
 
 const JOB_COLUMNS = new Set([
   'prompt', 'depends_on', 'base_ref', 'base_dir', 'status', 'summary', 'error', 'base_commit', 'merge_branch', 'merge_worktree', 'conflict_files',
-  'plan_task_id', 'finished_at', 'contest',
+  'plan_task_id', 'finished_at', 'contest', 'merge_fixes',
 ]);
 
 const QUESTION_COLUMNS = new Set(['status', 'answer', 'answer_task_id', 'delivered', 'answered_at']);
@@ -251,12 +265,17 @@ function migrate(db) {
   for (const [name, definition] of JOB_EXTRA_COLUMNS) {
     if (!haveJobs.has(name)) db.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${definition}`);
   }
+  const haveEpics = new Set(db.prepare('PRAGMA table_info(epics)').all().map((row) => row.name));
+  for (const [name, definition] of EPIC_EXTRA_COLUMNS) {
+    if (!haveEpics.has(name)) db.exec(`ALTER TABLE epics ADD COLUMN ${name} ${definition}`);
+  }
 }
 
 const TASK_COLUMNS = new Set([
   'level', 'level_source', 'level_reason', 'escalations', 'revisions', 'review_feedback', 'files', 'verdict', 'epic_id',
   'failure_code', 'owner_guidance', 'recoveries', 'auto_retries', 'ask_owner_id', 'engine', 'handoff_from',
   'auto_continues', 'partial', 'reassigns', 'system_note', 'start_from', 'scope_drift', 'member', 'role',
+  'tech_from', 'tech_handoffs', 'merge_fix',
   'status', 'model', 'effort', 'session_id', 'worktree', 'branch', 'base_commit', 'attempts', 'result',
   'error', 'changed_files', 'turns', 'duration_ms', 'input_tokens', 'output_tokens', 'cache_read_tokens',
   'cache_creation_tokens', 'est_cost_usd', 'resume_at', 'started_at', 'finished_at',
@@ -623,7 +642,7 @@ export class Store {
   openLoad(member) {
     const marks = LOAD_STATUSES.map(() => '?').join(',');
     return this.db
-      .prepare(`SELECT id, title, status, job_id FROM tasks WHERE member = ? AND kind = 'work' AND status IN (${marks}) ORDER BY id`)
+      .prepare(`SELECT id, title, status, job_id FROM tasks WHERE member = ? AND kind IN ('work', 'mergefix') AND status IN (${marks}) ORDER BY id`)
       .all(member, ...LOAD_STATUSES);
   }
 

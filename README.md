@@ -37,7 +37,7 @@ Một ứng dụng web chạy trên máy của bạn, biến Claude Code thành 
 
 **Dành cho:** lập trình viên (hoặc người làm sản phẩm) có một dự án git và một tài khoản Claude Pro, muốn giao việc cho AI theo kiểu "quản lý một đội" thay vì "ngồi cạnh một trợ lý".
 
-**Công ty gồm 8 team gửi kèm** (sửa hoặc thêm team bằng file Markdown trong `teams/`, không cần sửa code): Ban giám đốc, Backend, Frontend, Chất lượng (QA), DevOps, Thiết kế UI/UX, Bảo mật, Báo cáo; tổng 20 nhân viên (tầng 1 chỉ đủ chỗ cho sáu team, team thứ bảy ngồi tầng 2).
+**Công ty gồm 9 team gửi kèm** (sửa hoặc thêm team bằng file Markdown trong `teams/`, không cần sửa code): Ban giám đốc, Backend, Frontend, Chất lượng (QA), DevOps, Thiết kế UI/UX, Bảo mật, Báo cáo, và **Team Kỹ thuật** (đội cứu hộ, chỉ nhận ca lỗi; ngồi Phòng Kỹ thuật ở tầng 2). Tầng 1 chỉ đủ chỗ cho sáu team, team thứ bảy ngồi tầng 2.
 
 ## 3. Cách hoạt động
 
@@ -70,6 +70,7 @@ Ba cỡ việc dùng cùng khung này, chỉ khác điểm bắt đầu: *việc
 | **Giám đốc** | Chỉ đọc | Chốt hợp đồng chung (đường dẫn API, dữ liệu vào ra, mã lỗi), chia yêu cầu cho các team, kiểm tra kết quả đã ghép |
 | **Trưởng nhóm** | Chỉ đọc | Xem tải của từng người, chia việc con (không chồng lấn file), duyệt hoặc trả bài |
 | **Nhân viên** | Sửa code trong phạm vi team | Làm việc con trong worktree riêng, có thể hỏi Trưởng nhóm, đồng nghiệp hoặc chính bạn khi vướng thật |
+| **Kỹ thuật viên** (Team Kỹ thuật) | Sửa code trong phạm vi của việc đang lỗi | Không nhận việc giao. Chỉ tiếp quản việc lỗi mà hệ thống đã tự cứu hết cách (hoặc bị trả bài hết số lần) và gỡ xung đột khi gộp nhánh; dùng `opus`, suy luận cao. Không cứu được thì việc mới về tay bạn |
 
 Mỗi nhân viên làm tối đa 1 việc và giữ 2 việc chờ; tối đa 6 tiến trình `claude` chạy cùng lúc (đổi bằng `COMPANY_MAX_CONCURRENT`).
 

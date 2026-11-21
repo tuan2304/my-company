@@ -219,6 +219,17 @@ export interface Building {
 }
 
 const isDirector = (m: Member) => m.role === 'director';
+const isTechnical = (t: TeamSummary) => t.kind === 'technical';
+
+/** Chỗ ngồi trong Phòng Kỹ thuật (tầng 2): hai hàng, mỗi hàng hai bàn. Kỹ thuật viên thứ năm trở đi ngồi khu mở như team thường. */
+const TECH_SEATS = [
+  { x: 14.6, z: -11.9 }, { x: 17.6, z: -11.9 },
+  { x: 14.6, z: -8.6 }, { x: 17.6, z: -8.6 },
+];
+/** Màu áo của kỹ thuật viên (Giám đốc dùng 7). */
+const TECH_COLOR = 8;
+/** Phòng Kỹ thuật nằm ở tầng này (thay Phòng tập trung). */
+export const TECH_FLOOR = 1;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Dựng một tầng
@@ -330,9 +341,14 @@ interface RoomSpec {
 
 export function layoutBuilding(teams: TeamSummary[]): Building {
   const directors = teams.filter((t) => t.members.some(isDirector));
-  const workTeams = teams.filter((t) => !t.members.some(isDirector) && t.members.length > 0);
+  // Team Kỹ thuật ngồi phòng riêng (không xếp chung dãy bàn các team); quá số chỗ trong phòng thì phần dư ngồi khu mở.
+  const techs = teams.filter(isTechnical).flatMap((team) => team.members.map((member) => ({ team, member })));
+  const inRoom = techs.slice(0, TECH_SEATS.length);
+  const overflow = teams.filter(isTechnical).map((team) => ({ ...team, members: team.members.filter((m) => !inRoom.some((t) => t.member === m)) }));
+  const workTeams = [...teams.filter((t) => !isTechnical(t)), ...overflow].filter((t) => !t.members.some(isDirector) && t.members.length > 0);
   const plan = planGroups(workTeams);
-  const floors = plan.map((placements, index) => buildFloor(index, plan.length, placements, index === 0 ? directors : []));
+  while (inRoom.length > 0 && plan.length <= TECH_FLOOR) plan.push([]);
+  const floors = plan.map((placements, index) => buildFloor(index, plan.length, placements, index === 0 ? directors : [], index === TECH_FLOOR ? inRoom : []));
   const people = floors.flatMap((f) => f.people);
   const floorOf: Record<string, number> = {};
   for (const p of people) floorOf[p.name] = p.floor;
@@ -345,7 +361,9 @@ export function layoutOffice(teams: TeamSummary[], floor = 0): OfficeLayout {
   return b.floors[Math.min(Math.max(floor, 0), b.floors.length - 1)];
 }
 
-function buildFloor(floor: number, floorCount: number, placements: Placement[], directors: TeamSummary[]): OfficeLayout {
+function buildFloor(
+  floor: number, floorCount: number, placements: Placement[], directors: TeamSummary[], techs: { team: TeamSummary; member: Member }[] = [],
+): OfficeLayout {
   const ground = floor === 0;
   const tiles: Tile[] = [];
   const wallSegs: Wall[] = [];
@@ -409,7 +427,9 @@ function buildFloor(floor: number, floorCount: number, placements: Placement[], 
     { id: 'meeting1', label: 'Phòng họp 1', x0: 6, x1: 12.5, doorX: 9.25, wall: 'glass', floor: 'carpet', color: 0xbdd2ea },
     ground
       ? { id: 'director', label: 'Phòng Giám đốc', x0: 12.5, x1: 20, doorX: 13.6, wall: 'glass', floor: 'carpet', color: 0xcbbde3 }
-      : { id: 'focus', label: 'Phòng tập trung', x0: 12.5, x1: 20, doorX: 13.6, wall: 'glass', floor: 'carpet', color: 0xd9d2ec },
+      : techs.length
+        ? { id: 'focus', label: 'Phòng Kỹ thuật', x0: 12.5, x1: 20, doorX: 13.2, wall: 'glass', floor: 'server', color: 0x5a6074 }
+        : { id: 'focus', label: 'Phòng tập trung', x0: 12.5, x1: 20, doorX: 13.6, wall: 'glass', floor: 'carpet', color: 0xd9d2ec },
   ];
   for (const s of top) {
     addRoom(s.id, s.label, s.x0, s.x1, Z0, TOP_Z, s.floor, s.color);
@@ -491,6 +511,11 @@ function buildFloor(floor: number, floorCount: number, placements: Placement[], 
     rug('rug-director', 17.2, -7.6, 5.4, 2.8, 0xa592e8);
     plant('plant-director', 19.4, -5.8);
     plant('plant-director-b', 13.15, -12.3);
+  } else if (techs.length) {
+    // Phòng Kỹ thuật: bàn của kỹ thuật viên (vẽ theo chỗ ngồi), tủ máy sát tường đông, bảng sơ đồ trên tường bắc.
+    dec('board', 'board-tech', 16.1, -12.86, 1.6, 0, 2.2, 1.0, 0x5b9bd5);
+    ob('rack', 'tech-rack', 19.4, -10.3, 0.55, 0.5, -Math.PI / 2);
+    plant('plant-tech', 19.4, -5.8);
   } else {
     ob('armchair', 'focus-chair-a', 17.0, -9.0, 0.45, 0.45, Math.PI, 0xf08a4b);
     ob('armchair', 'focus-chair-b', 18.8, -9.0, 0.45, 0.45, Math.PI, 0x4fa7a0);
@@ -630,6 +655,12 @@ function buildFloor(floor: number, floorCount: number, placements: Placement[], 
       });
     });
   }
+
+  // ---------- Kỹ thuật viên ngồi trong Phòng Kỹ thuật ----------
+  techs.forEach(({ team, member }, i) => {
+    const seat = TECH_SEATS[i];
+    people.push(spot(member, team, TECH_COLOR, floor, seat.x, seat.z, 0));
+  });
 
   // ====================== Chỗ đứng ở từng nơi ======================
   const stands = buildStands(ground, rooms, furniture);

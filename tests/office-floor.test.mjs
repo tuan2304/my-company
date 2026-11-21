@@ -37,16 +37,17 @@ test('số nhân vật theo từng team khớp đúng cấu hình thật; sáu t
   const b = layoutBuilding(teams);
   const expected = Object.fromEntries(teams.filter((t) => t.id !== 'management').map((t) => [t.id, t.members.length]));
   assert.deepEqual(countByTeam(b), { ...expected, management: 1 });
-  assert.equal(b.people.length, 20, '1 Giám đốc + 7 Trưởng nhóm + 12 nhân viên');
+  assert.equal(b.people.length, 22, '1 Giám đốc + 7 Trưởng nhóm + 12 nhân viên + 2 kỹ thuật viên');
   assert.equal(b.floors.length, 2, 'tầng 1 chỉ có sáu cụm bàn nên team thứ bảy lên tầng 2');
   const names = b.people.map((p) => p.name);
   assert.equal(new Set(names).size, names.length);
   assert.deepEqual(b.people.filter((p) => p.isLead).map((p) => p.name).sort(), ['Hòa', 'Hải', 'Khôi', 'Lan', 'Minh', 'Ngọc', 'Phúc', 'Thảo'].sort());
-  const work = teams.filter((t) => t.id !== 'management').map((t) => t.id);
+  // Team Kỹ thuật không có khu bàn trong khu mở: ngồi trong Phòng Kỹ thuật ở tầng 2.
+  const work = teams.filter((t) => !['management', 'technical'].includes(t.id)).map((t) => t.id);
   assert.deepEqual(b.floors[0].zones.map((z) => z.id).sort(), work.slice(0, 6).sort());
   assert.deepEqual(b.floors[1].zones.map((z) => z.id), work.slice(6));
   assert.deepEqual([...work].sort(), ['backend', 'design', 'devops', 'frontend', 'quality', 'report', 'security']);
-  assert.ok(b.people.every((p) => b.floorOf[p.name] === (work.slice(6).includes(p.teamId) ? 1 : 0) && p.floor === b.floorOf[p.name]));
+  assert.ok(b.people.every((p) => b.floorOf[p.name] === (work.slice(6).includes(p.teamId) || p.teamId === 'technical' ? 1 : 0) && p.floor === b.floorOf[p.name]));
 });
 
 test('đội hình thật đầy đủ (team tới 6 người, hai cụm bàn): không ai mất, không ai ngồi chồng, ngồi đúng khu của team, mỗi team nằm trọn một tầng', () => {
@@ -57,11 +58,11 @@ test('đội hình thật đầy đủ (team tới 6 người, hai cụm bàn): 
   assert.equal(new Set(b.people.map((p) => p.name)).size, total, 'không trùng tên');
   const expected = Object.fromEntries(teams.filter((t) => t.id !== 'management').map((t) => [t.id, t.members.length]));
   assert.deepEqual(countByTeam(b), { ...expected, management: 1 });
-  const work = teams.filter((t) => t.id !== 'management').map((t) => t.id);
+  const work = teams.filter((t) => !['management', 'technical'].includes(t.id)).map((t) => t.id);
   const zoneIds = b.floors.flatMap((f) => f.zones.map((z) => z.id));
   assert.deepEqual([...zoneIds].sort(), [...work].sort(), 'mỗi team đúng một khu, trên đúng một tầng');
   for (const f of b.floors) {
-    const onFloor = b.people.filter((p) => p.floor === f.floor && p.teamId !== 'management');
+    const onFloor = b.people.filter((p) => p.floor === f.floor && !['management', 'technical'].includes(p.teamId));
     for (let i = 0; i < onFloor.length; i += 1) for (let j = i + 1; j < onFloor.length; j += 1) {
       assert.ok(Math.hypot(onFloor[i].x - onFloor[j].x, onFloor[i].z - onFloor[j].z) > 1.5, `tầng ${f.floor + 1}: ${onFloor[i].name} và ${onFloor[j].name} ngồi quá gần nhau`);
     }
@@ -302,4 +303,32 @@ test('tầng trên cũng có đường đi sạch từ mọi chỗ ngồi tới 
 test('bố cục là hàm thuần: cùng đầu vào cho cùng kết quả', () => {
   const teams = realTeams();
   assert.deepEqual(layoutBuilding(teams), layoutBuilding(teams));
+});
+
+test('Team Kỹ thuật ngồi trong Phòng Kỹ thuật ở tầng 2 (không chung dãy bàn), ra vào được mọi nơi; quá bốn người thì phần dư ngồi khu mở', () => {
+  const b = layoutBuilding(fullTeams());
+  const f = b.floors[1];
+  const techRoom = room(f, 'focus');
+  assert.equal(f.tiles.find((t) => t.id === 'focus').label, 'Phòng Kỹ thuật');
+  assert.equal(b.floors[0].tiles.find((t) => t.id === 'focus'), undefined);
+  const techs = b.people.filter((p) => p.teamId === 'technical');
+  assert.deepEqual(techs.map((p) => p.name), ['Kiên', 'Trí']);
+  for (const p of techs) {
+    assert.equal(p.floor, 1);
+    assert.ok(inside(techRoom, p.x, p.z, 0.5), `${p.name} ngồi trong Phòng Kỹ thuật`);
+    assert.ok(inside(techRoom, p.deskX, p.deskZ, 0.5), `bàn của ${p.name} nằm trong phòng`);
+  }
+  assert.ok(!f.zones.some((z) => z.id.startsWith('technical')), 'không có khu bàn của Team Kỹ thuật ở khu mở');
+  for (const { tag, path } of allRoutes(f, techs)) assert.ok(path.length > 0, `có đường: ${tag}`);
+
+  // Ít team (một tầng) vẫn có tầng 2 cho Phòng Kỹ thuật; năm kỹ thuật viên thì người thứ năm ngồi khu mở.
+  const tech = (n) => ({ id: 'technical', name: 'Team Kỹ thuật', lead: null, kind: 'technical', members: Array.from({ length: n }, (_, i) => member(`kt${i}`, 'technician')) });
+  const small = layoutBuilding([team('a', 2), tech(5)]);
+  assert.equal(small.floors.length, 2);
+  assert.equal(small.people.filter((p) => p.teamId === 'technical' && inside(room(small.floors[1], 'focus'), p.x, p.z)).length, 4);
+  assert.ok(small.floors.some((fl) => fl.zones.some((z) => z.id === 'technical')), 'người thứ năm ngồi ở khu bàn của Team Kỹ thuật');
+  assert.equal(new Set(small.people.map((p) => p.name)).size, 8);
+  // Không có Team Kỹ thuật thì tầng trên vẫn là Phòng tập trung như cũ.
+  const plain = layoutBuilding([team('a', 7), team('b', 3), team('c', 2), team('e', 3), team('f', 3), team('g', 3), team('h', 11)]);
+  assert.equal(plain.floors[1].tiles.find((t) => t.id === 'focus').label, 'Phòng tập trung');
 });

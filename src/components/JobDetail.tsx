@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+import { api } from '@/lib/api';
 import { JOB_STATUS_LABEL, STATUS_LABEL, TASK_KIND_LABEL } from '@/lib/format';
 import { parseScopeDrift } from '@/lib/scope-drift';
 import type { Job, Task } from '@/lib/types';
@@ -37,6 +39,7 @@ function TaskRow({ task, selected, onSelect }: { task: Task; selected: boolean; 
         <span className="row-title">#{task.id} {task.title}</span>
         <span className="row-sub">
           {task.member}
+          {task.tech_from ? ` (kỹ thuật viên, thay ${task.tech_from})` : ''}
           {task.status === 'failed' && task.error ? ` · ${task.error}` : task.kind === 'work' && files.length > 0 ? ` · ${files.join(', ')}` : ''}
           {task.revisions > 0 ? ` · bị trả ${task.revisions} lần` : ''}
           {task.model ? ` · ${task.model}` : ''}
@@ -60,6 +63,21 @@ export default function JobDetail({ job, tasks, selectedTaskId, onSelectTask, on
   const reviews = tasks.filter((t) => t.kind === 'review');
   const active = !['done', 'attention', 'failed', 'stopped'].includes(job.status);
   const conflicts = parseList(job.conflict_files);
+  const [fixBusy, setFixBusy] = useState(false);
+  const [fixError, setFixError] = useState<string | null>(null);
+  const canTechMerge = conflicts.length > 0 && (job.status === 'attention' || job.status === 'failed') && !job.contest;
+
+  async function techMerge() {
+    setFixBusy(true);
+    setFixError(null);
+    try {
+      await api(`/api/jobs/${job.id}/tech-merge`, { method: 'POST' });
+    } catch (err) {
+      setFixError(err instanceof Error ? err.message : 'Không nhờ được Kỹ thuật.');
+    } finally {
+      setFixBusy(false);
+    }
+  }
 
   return (
     <div className="card detail">
@@ -72,8 +90,21 @@ export default function JobDetail({ job, tasks, selectedTaskId, onSelectTask, on
       </div>
 
       {job.error && <p className={job.status === 'attention' ? 'notice' : 'error'}>{job.error}</p>}
-      {conflicts.length > 0 && (
-        <p className="notice">File xung đột khi gộp: {conflicts.join(', ')}. Hãy mở các nhánh trong dự án và gộp tay, hoặc giao lại việc.</p>
+      {conflicts.length > 0 && job.status === 'fixing' && (
+        <p className="notice">File xung đột khi gộp: {conflicts.join(', ')}. Kỹ thuật viên đang gỡ; xong thì hệ thống tự gộp lại.</p>
+      )}
+      {canTechMerge && (
+        <section className="failure" aria-label="Xung đột khi gộp nhánh">
+          <h3>Gộp nhánh bị xung đột</h3>
+          <p className="why">
+            File xung đột: {conflicts.join(', ')}. Bạn có thể nhờ kỹ thuật viên (model mạnh nhất) gỡ: giữ đủ ý của cả hai bên, chạy test rồi hệ thống gộp lại.
+            Hoặc tự mở các nhánh trong dự án và gộp tay.
+          </p>
+          {fixError && <p className="error">{fixError}</p>}
+          <div className="actions">
+            <button type="button" disabled={fixBusy} onClick={() => void techMerge()}>{fixBusy ? 'Đang gửi…' : 'Nhờ Kỹ thuật gỡ xung đột'}</button>
+          </div>
+        </section>
       )}
       {job.merge_branch && (
         <p>

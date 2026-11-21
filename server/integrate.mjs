@@ -12,7 +12,7 @@ import { git, gitResult, GIT_IDENTITY, parsePorcelainZ } from './worktree.mjs';
 const BRANCH_RE = /^company\/[a-z0-9][a-z0-9._-]*$/;
 const KINDS = new Set(['task', 'job', 'epic']);
 // Yêu cầu còn đang chạy (chưa kết thúc) thì việc lớn trong nó chưa được đưa riêng: kết quả còn đổi và sẽ được ghép chung.
-const EPIC_OPEN = new Set(['planning', 'awaiting_plan', 'running', 'integrating', 'reviewing', 'awaiting_result']);
+const EPIC_OPEN = new Set(['planning', 'awaiting_plan', 'running', 'integrating', 'fixing', 'reviewing', 'awaiting_result']);
 
 /** Việc nào được phép đưa vào dự án, và nhánh của nó. */
 export function subjectOf(store, kind, id) {

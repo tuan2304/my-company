@@ -202,8 +202,10 @@ export async function integrateBranches({ projectRoot, worktreesDir, name: wante
     } catch (err) {
       const conflicts = (await git(dir, ['diff', '--name-only', '--diff-filter=U'], { allowFail: true })) ?? '';
       await git(dir, ['merge', '--abort'], { allowFail: true });
+      // `head`: phần đã gộp được tới trước nhánh xung đột (kỹ thuật viên gỡ xung đột bắt đầu từ đây, xem technician.mjs).
+      const head = await git(dir, ['rev-parse', 'HEAD'], { allowFail: true });
       return {
-        ok: false, branch, dir, merged, failedBranch: source,
+        ok: false, branch, dir, merged, failedBranch: source, head,
         conflictFiles: conflicts.split('\n').map((s) => s.trim()).filter(Boolean),
         error: err.message,
       };

@@ -485,6 +485,20 @@ export default function Dashboard() {
               <span className="hbtn-label">{company.manualPause ? 'Tiếp tục nhận việc' : 'Nhường chỗ'}</span>
             </button>
           )}
+          {company && company.techAuto !== undefined && (
+            <button
+              type="button"
+              className="hbtn"
+              aria-pressed={company.techAuto}
+              title={company.techAuto
+                ? 'Đang bật: việc lỗi mà hệ thống tự cứu không được, và xung đột khi gộp nhánh, tự chuyển cho Team Kỹ thuật (opus, tốn hạn mức hơn). Bấm để tắt.'
+                : 'Đang tắt: việc lỗi về thẳng tay bạn (vẫn bấm "Chuyển cho Kỹ thuật" được). Bấm để bật tự chuyển.'}
+              onClick={() => void act('/api/tech-auto', { on: !company.techAuto })}
+            >
+              <Icon name="wrench" />
+              <span className="hbtn-label">{company.techAuto ? 'Kỹ thuật: tự cứu' : 'Kỹ thuật: tắt'}</span>
+            </button>
+          )}
           <button
             type="button"
             className="hbtn icon-only"

@@ -323,7 +323,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
         return sendJson(res, 200, { task, events: store.listEvents(id) });
       }
       if (method === 'GET' && taskMatch[2] === 'recovery') {
-        return sendJson(res, 200, await inspectFailure({ store, projectRoot: cfg.projectRoot, id }));
+        return sendJson(res, 200, await inspectFailure({ store, projectRoot: cfg.projectRoot, id, tech: runner.tech }));
       }
       if (method === 'POST' && taskMatch[2] === 'recover') {
         const body = await readJson(req);
@@ -447,7 +447,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       return sendJson(res, 201, { job });
     }
 
-    const jobMatch = pathname.match(/^\/api\/jobs\/(\d+)(?:\/(stop|replan|contest|contest\/choose))?$/);
+    const jobMatch = pathname.match(/^\/api\/jobs\/(\d+)(?:\/(stop|replan|contest|contest\/choose|tech-merge))?$/);
     if (jobMatch) {
       const id = Number(jobMatch[1]);
       const job = store.getJob(id);
@@ -469,6 +469,10 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       if (method === 'POST' && jobMatch[2] === 'stop') {
         await runner.jobs.stop(id, 'Việc lớn bị dừng theo yêu cầu.');
         return sendJson(res, 200, { job: store.getJob(id) });
+      }
+      // Việc lớn dừng vì xung đột gộp nhánh: nhờ kỹ thuật viên gỡ (xem technician.mjs).
+      if (method === 'POST' && jobMatch[2] === 'tech-merge') {
+        return sendJson(res, 200, { job: await runner.tech.requestMergeFix('job', id) });
       }
     }
 
@@ -540,6 +544,13 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
     }
 
     if (method === 'POST' && pathname === '/api/stop-all') return sendJson(res, 200, { stopped: runner.stopAll() });
+
+    // Bật/tắt tự chuyển việc lỗi và xung đột gộp nhánh cho Team Kỹ thuật.
+    if (method === 'POST' && pathname === '/api/tech-auto') {
+      const body = await readJson(req);
+      runner.tech.setAuto(Boolean(body.on));
+      return sendJson(res, 200, { company: runner.snapshot() });
+    }
 
     if (method === 'POST' && pathname === '/api/pause') {
       const body = await readJson(req);

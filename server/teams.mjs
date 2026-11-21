@@ -93,7 +93,8 @@ function readTeam(teamDir, id) {
     return { name: m.name, role: m.role, strengths: asList(m.strengths) };
   });
 
-  const lead = data.lead ? String(data.lead) : null;
+  // Team Kỹ thuật không có Trưởng nhóm: không ai chia việc cho họ.
+  const lead = data.lead && data.kind !== 'technical' ? String(data.lead) : null;
   if (lead && !members.some((m) => m.name === lead)) {
     throw new Error(`Team "${id}" khai Trưởng nhóm "${lead}" nhưng người này không có trong danh sách thành viên (members).`);
   }
@@ -110,7 +111,19 @@ function readTeam(teamDir, id) {
     requiresFolders: data.requires_folders === true,
     // Mô tả team (thân team.md): Giám đốc đọc để biết nên giao việc gì cho team này.
     description: teamBody.trim(),
+    // "technical": Team Kỹ thuật, chỉ nhận ca lỗi do hệ thống chuyển tới (xem technician.mjs); không ai giao việc cho team này.
+    kind: data.kind === 'technical' ? 'technical' : 'work',
   };
+}
+
+/** Team Kỹ thuật: không nhận việc lớn, việc lẻ, câu hỏi; chỉ nhận ca lỗi (xem technician.mjs). */
+export function isTechnicalTeam(team) {
+  return team?.kind === 'technical';
+}
+
+/** Các kỹ thuật viên (thành viên của mọi Team Kỹ thuật), kèm team và vai trò. */
+export function technicians(teams) {
+  return teams.filter(isTechnicalTeam).flatMap((team) => team.members.map((m) => ({ team, member: m, role: team.roles[m.role], isLead: false })));
 }
 
 /** Tìm thành viên theo tên (không phân biệt hoa thường). */
@@ -136,6 +149,7 @@ export function summarizeTeams(teams) {
     description: team.description ?? '',
     limits: team.limits,
     requiresFolders: team.requiresFolders === true,
+    kind: team.kind ?? 'work',
     members: team.members.map((m) => {
       const role = team.roles[m.role];
       return {

@@ -312,7 +312,7 @@ test('lập kế hoạch lại cho việc lớn lỗi của một yêu cầu (n�
   }
 });
 
-test('ghép kết quả các team bị xung đột: giải thích rõ, kèm file xung đột, không có nút tự động (không đẩy chủ vào lựa chọn sai)', async () => {
+test('ghép kết quả các team bị xung đột (tắt tự chuyển cho Kỹ thuật): giải thích rõ, kèm file xung đột, chỉ có nút nhờ Kỹ thuật gỡ', async () => {
   const ctx = await boot({ FAKE_DPLAN: twoJobs(), FAKE_PLANS: teamPlans, FAKE_REVIEW: 'approve', FAKE_CONFLICT: '1' });
   try {
     const epic = await newEpic(ctx);
@@ -323,10 +323,11 @@ test('ghép kết quả các team bị xung đột: giải thích rõ, kèm file
     const d = (await info(ctx, epic.id)).diagnosis;
     assert.equal(d.code, 'conflict');
     assert.match(d.cause, /shared\.txt/);
-    assert.deepEqual(d.options, []);
-    assert.equal(d.recoverable, false);
-    assert.match(d.blockedReason, /Không có cách xử lý tự động/);
-    await assert.rejects(recoverEpic(ctx.runner, epic.id, { action: 'proceed' }), (e) => e instanceof UserError && /Các lựa chọn hiện có: \(không có\)/.test(e.message));
+    assert.deepEqual(d.options.map((o) => o.action), ['tech_merge']);
+    assert.equal(d.recommended, 'tech_merge');
+    assert.equal(d.recoverable, true);
+    assert.equal(ctx.store.tasksByStatus('queued', 'running').filter((t) => t.kind === 'mergefix').length, 0, 'tắt tự chuyển thì không tự tạo ca gỡ xung đột');
+    await assert.rejects(recoverEpic(ctx.runner, epic.id, { action: 'proceed' }), (e) => e instanceof UserError && /Các lựa chọn hiện có: tech_merge/.test(e.message));
   } finally {
     await ctx.cleanup();
   }

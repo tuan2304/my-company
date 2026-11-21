@@ -1,8 +1,10 @@
 export type TaskStatus = 'queued' | 'running' | 'paused_quota' | 'waiting_answer' | 'submitted' | 'done' | 'failed' | 'stopped';
 
-export type TaskKind = 'work' | 'plan' | 'review' | 'dplan' | 'dreview' | 'answer';
+/** mergefix: ca gỡ xung đột gộp nhánh của kỹ thuật viên (Team Kỹ thuật, xem server/technician.mjs). */
+export type TaskKind = 'work' | 'plan' | 'review' | 'dplan' | 'dreview' | 'answer' | 'mergefix';
 
-export type JobStatus = 'draft' | 'waiting' | 'blocked' | 'planning' | 'running' | 'awaiting_choice' | 'integrating' | 'done' | 'attention' | 'failed' | 'stopped';
+/** fixing: kỹ thuật viên đang gỡ xung đột gộp nhánh của việc này. */
+export type JobStatus = 'draft' | 'waiting' | 'blocked' | 'planning' | 'running' | 'awaiting_choice' | 'integrating' | 'fixing' | 'done' | 'attention' | 'failed' | 'stopped';
 
 /** Thi đấu skill (xem server/contest.mjs). Chưa chọn thì không có tên người và bộ skill của từng phương án (chấm mù). */
 export interface ContestOption {
@@ -30,7 +32,7 @@ export interface ContestView {
 }
 
 export type EpicStatus =
-  | 'planning' | 'awaiting_plan' | 'running' | 'integrating' | 'reviewing'
+  | 'planning' | 'awaiting_plan' | 'running' | 'integrating' | 'fixing' | 'reviewing'
   | 'awaiting_result' | 'done' | 'attention' | 'failed' | 'stopped' | 'rejected';
 
 export interface Epic {
@@ -142,6 +144,11 @@ export interface Task {
   auto_retries: number;
   /** Mã câu hỏi đang chờ chủ trả lời (ask_owner), null nếu không có. */
   ask_owner_id: number | null;
+  /** Kỹ thuật viên tiếp quản việc lỗi: người làm gốc (member là kỹ thuật viên), và số lần đã chuyển cho Kỹ thuật. */
+  tech_from?: string | null;
+  tech_handoffs?: number;
+  /** Ca gỡ xung đột (kind = mergefix), JSON: { scope, id, failedBranch, conflictFiles, ... }. */
+  merge_fix?: string | null;
   files: string | null;
   verdict: string | null;
   session_id: string | null;
@@ -195,6 +202,8 @@ export interface TeamSummary {
   id: string;
   name: string;
   lead: string | null;
+  /** "technical": Team Kỹ thuật, chỉ nhận ca lỗi, không nhận việc giao. */
+  kind?: 'work' | 'technical';
   limits?: TeamLimits;
   members: Member[];
 }
@@ -249,6 +258,8 @@ export interface CompanyState {
   pauseReason: string | null;
   manualPause: boolean;
   rateLimit: RateLimit | null;
+  /** Tự chuyển việc lỗi và xung đột gộp nhánh cho Team Kỹ thuật. */
+  techAuto?: boolean;
 }
 
 export interface AppState {

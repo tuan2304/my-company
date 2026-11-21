@@ -108,6 +108,8 @@ export function loadConfig({ projectRoot, overrides = {} } = {}) {
     answerTimeoutMinutes: 5,
     // Chờ bao lâu rồi tự làm tiếp một việc bị tiến trình thoát bất thường (một lần duy nhất).
     autoRetryDelayMs: 30_000,
+    // Tự chuyển việc lỗi (đã tự cứu hết cách) và xung đột gộp nhánh cho Team Kỹ thuật. Chủ bật/tắt được trên giao diện (lưu trong state).
+    techAuto: process.env.COMPANY_TECH_AUTO !== '0',
     // Engine chạy nhân viên (server/engines): "claude" hoặc "agy" (Antigravity).
     engine: process.env.COMPANY_ENGINE || 'claude',
     claudeBin: process.env.COMPANY_CLAUDE_BIN || 'claude',

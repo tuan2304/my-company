@@ -1,6 +1,7 @@
 // Giả lập `claude -p --output-format stream-json` để kiểm thử mà không tốn hạn mức.
 // Kịch bản chọn bằng biến môi trường FAKE_CLAUDE_SCENARIO; mọi lần chạy ghi lại
 // tham số và môi trường vào FAKE_CLAUDE_LOG (mỗi dòng một JSON).
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -186,7 +187,9 @@ if (args.includes('--mcp-config') && !isWorkerWithTools) {
     const revisions = Number(prompt.match(/Số lần đã trả bài: (\d+)/)?.[1] ?? 0);
     const map = JSON.parse(process.env.FAKE_REVIEW_MAP ?? '{}');
     const mode = map[subject] ?? process.env.FAKE_REVIEW ?? 'approve';
-    const verdict = mode === 'reject_always' || (mode === 'reject_once' && revisions === 0) ? 'reject' : 'approve';
+    // reject_until_tech: trả bài mãi cho tới khi kỹ thuật viên tiếp quản (người nộp là kỹ thuật viên) thì duyệt.
+    const byTech = /\(kỹ thuật viên, tiếp quản/.test(prompt);
+    const verdict = mode === 'reject_always' || (mode === 'reject_until_tech' && !byTech) || (mode === 'reject_once' && revisions === 0) ? 'reject' : 'approve';
     if (mode !== 'none') {
       await call('review_submission', { task_id: subject, verdict, feedback: verdict === 'reject' ? 'Thiếu test cho trường hợp lỗi, hãy bổ sung.' : 'Đạt yêu cầu.' });
     }
@@ -240,7 +243,31 @@ if (args.includes('--mcp-config') && !isWorkerWithTools) {
   process.exit(0);
 }
 
-switch (scenario) {
+// ---- Kỹ thuật viên (Team Kỹ thuật) ----
+// Ca gỡ xung đột: FAKE_TECH_MERGE = resolve (mặc định: gỡ, giữ cả hai phía) | leave (báo xong mà để nguyên dấu xung đột) | crash.
+if (/^# Việc #\d+: Gỡ xung đột/.test(prompt) || (resumed && process.env.FAKE_TECH_MERGE_RESUME)) {
+  rateLimit('allowed', nowSec + 3600);
+  const mode = process.env.FAKE_TECH_MERGE ?? 'resolve';
+  if (mode === 'crash') {
+    process.stderr.write('kỹ thuật viên giả lập bị lỗi\n');
+    process.exit(2);
+  }
+  const files = execFileSync('git', ['diff', '--name-only', '--diff-filter=U'], { encoding: 'utf8' }).split('\n').map((s) => s.trim()).filter(Boolean);
+  if (mode === 'resolve') {
+    for (const file of files) {
+      const text = fs.readFileSync(file, 'utf8');
+      // Giữ cả hai phía: bỏ ba dòng dấu xung đột.
+      fs.writeFileSync(file, text.split('\n').filter((l) => !/^(<{7}|={7}|>{7})( |$)/.test(l)).join('\n'));
+    }
+  }
+  result({ subtype: 'success', is_error: false, result: `Đã làm: gỡ xung đột ${files.join(', ')}\nFile thay đổi: ${files.join(', ')}\nCách kiểm tra: npm test\nĐiều còn dang dở: không` });
+  process.exit(0);
+}
+// Tiếp quản việc lỗi: kịch bản riêng FAKE_TECH_SCENARIO (mặc định làm xong), không theo kịch bản lỗi của nhân viên gốc.
+const techCase = /## Hồ sơ ca lỗi/.test(prompt);
+const activeScenario = techCase ? (process.env.FAKE_TECH_SCENARIO ?? 'success') : scenario;
+
+switch (activeScenario) {
   case 'quota':
     if (resumed) {
       rateLimit('allowed', nowSec + 3600);

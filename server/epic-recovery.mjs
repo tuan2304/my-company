@@ -9,7 +9,7 @@ import { applyLead, cleanGuidance, evidenceOf, factsFor, reopenParent } from './
  * Chẩn đoán theo nguyên nhân thật:
  *   plan_failed / plan_empty   Giám đốc không lập được kế hoạch, hoặc lập xong mà không giao việc nào  → chạy lại lượt lập kế hoạch
  *   jobs_bad                   có việc của team lỗi / cần xem / bị dừng                               → mở từng việc để cứu, hoặc bỏ phần lỗi
- *   conflict                   ghép kết quả các team bị xung đột                                      → chỉ giải thích (cần gộp tay)
+ *   conflict                   ghép kết quả các team bị xung đột                                      → nhờ Kỹ thuật gỡ, hoặc gộp tay
  *   review_failed              Giám đốc kiểm tra mà không kết luận được                               → chạy lại lượt kiểm tra
  *   verdict_attention          Giám đốc kết luận "chưa đạt"                                           → chủ vẫn nhận kết quả để duyệt
  */
@@ -20,6 +20,7 @@ const STATUS_WHY = {
   awaiting_plan: 'Kế hoạch đang chờ bạn duyệt.',
   running: 'Các team đang làm.',
   integrating: 'Đang ghép kết quả các team.',
+  fixing: 'Kỹ thuật viên đang gỡ xung đột khi ghép kết quả các team.',
   reviewing: 'Giám đốc đang kiểm tra.',
   awaiting_result: 'Kết quả đang chờ bạn duyệt.',
   done: 'Yêu cầu đã hoàn thành.',
@@ -117,6 +118,12 @@ async function analyze({ store, projectRoot, id }) {
     } catch {
       /* danh sách file hỏng: bỏ qua */
     }
+    options.push({
+      action: 'tech_merge', label: 'Nhờ Kỹ thuật gỡ xung đột',
+      hint: 'Ghép lại; chỗ xung đột được giao cho kỹ thuật viên (model mạnh nhất) gỡ, giữ đủ ý của cả hai team, chạy test rồi ghép tiếp. Tốn hạn mức Pro nhiều hơn.',
+      guidance: false,
+    });
+    recommended = 'tech_merge';
   }
 
   if (recoverable && code === 'jobs_bad') {
@@ -194,6 +201,8 @@ export async function recoverEpic(runner, id, { action, guidance } = {}) {
       runner.epics.log(epic, 'job', 'Chủ vẫn nhận kết quả dù Giám đốc đánh giá chưa đạt. Chờ chủ duyệt kết quả.');
     } else if (action === 'proceed') {
       await runner.epics.proceed(id);
+    } else if (action === 'tech_merge') {
+      await runner.tech.requestMergeFix('epic', id);
     } else if (action.startsWith('start_job:') || action.startsWith('cancel_job:')) {
       const jobId = Number(action.split(':')[1]);
       if (action.startsWith('start_job:')) await runner.epics.startBlocked(id, jobId);

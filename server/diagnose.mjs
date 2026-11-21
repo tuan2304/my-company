@@ -84,6 +84,12 @@ export function inferCode(error) {
   return 'other';
 }
 
+/** Mã lỗi, tên và lời giải thích của một việc lỗi (dùng cho hồ sơ ca lỗi gửi kỹ thuật viên). */
+export function explain(task) {
+  const code = task.failure_code && COPY[task.failure_code] ? task.failure_code : inferCode(task.error);
+  return { code, title: COPY[code].title, cause: COPY[code].cause };
+}
+
 /** Ai chạy lượt này: lượt không phải "làm" là của Trưởng nhóm (plan, review) hoặc Giám đốc (dplan, dreview). */
 const LEAD_WHO = { plan: 'Trưởng nhóm', review: 'Trưởng nhóm', dplan: 'Giám đốc', dreview: 'Giám đốc' };
 
@@ -134,9 +140,26 @@ export function diagnose(task, facts) {
     };
   }
 
+  // Ca gỡ xung đột của kỹ thuật viên: chỉ làm tiếp, làm lại (gộp sẵn lại từ đầu) hoặc bỏ. Không "nhận phần đã làm" vì còn dấu xung đột.
+  if (task.kind === 'mergefix') {
+    if (facts.recoverable) {
+      if (facts.canResume) add('continue', 'Làm tiếp', 'Kỹ thuật viên làm tiếp đúng phiên cũ trên thư mục đang gỡ dở. Bạn có thể dặn thêm.', 'optional');
+      add('redo', 'Gỡ lại từ đầu', 'Thư mục mới: hệ thống gộp sẵn lại nhánh bị xung đột, kỹ thuật viên gỡ lại bằng phiên mới.', 'optional');
+      add('skip', 'Bỏ qua', 'Không gỡ nữa. Việc lớn/yêu cầu vẫn ở "cần xem" để bạn gộp tay.', false);
+    }
+    const tech = { ...copy, cause: `Kỹ thuật viên ${task.member} gỡ xung đột gộp nhánh không thành. ${copy.cause}` };
+    return {
+      code, title: tech.title, cause: tech.cause, recommended: options[0]?.action ?? null, hasWork: false, canResume: facts.canResume,
+      recoverable: facts.recoverable, blockedReason: facts.blockedReason ?? null, reopensJob: null, reopensEpic: null, options,
+    };
+  }
+
   if (facts.recoverable && code !== 'no_member') {
     if (facts.canResume) {
       add('continue', 'Làm tiếp', 'Nhân viên làm tiếp đúng phiên cũ, không mất phần đã làm. Có thêm lượt và thời gian. Bạn có thể dặn thêm.', 'optional');
+    }
+    if (facts.techAvailable) {
+      add('technician', 'Chuyển cho Kỹ thuật', 'Kỹ thuật viên (model mạnh nhất, suy luận cao) tiếp quản phần đang có, tìm nguyên nhân gốc rồi làm cho xong và nộp bài. Tốn hạn mức Pro nhiều hơn. Bạn có thể dặn thêm.', 'optional');
     }
     if (next && facts.canResume) {
       add('raise', `Nâng lên ${next.model} rồi làm tiếp`, `Dùng model mạnh hơn (${task.model ?? '?'} → ${next.model}), tốn hạn mức Pro nhiều hơn.`, 'optional');
@@ -154,10 +177,12 @@ export function diagnose(task, facts) {
 
   // Chỉ gợi ý hành động đang thật sự có trong danh sách.
   const recommended = options.find((o) => o.action === copy.recommended)?.action ?? options.find((o) => o.action !== 'skip')?.action ?? null;
+  // Kỹ thuật viên đã tiếp quản mà vẫn lỗi: nói rõ để chủ biết đã tới bước cuối.
+  const cause = task.tech_from ? `Kỹ thuật viên ${task.member} đã tiếp quản việc của ${task.tech_from} mà vẫn lỗi. ${copy.cause}` : copy.cause;
   return {
     code,
     title: copy.title,
-    cause: copy.cause,
+    cause,
     recommended,
     hasWork: facts.hasWork,
     canResume: facts.canResume,

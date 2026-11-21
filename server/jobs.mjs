@@ -242,13 +242,12 @@ export class Jobs {
       } else if (deps.length) {
         const merged = await integrateBranches({
           projectRoot: this.r.cfg.projectRoot, worktreesDir: this.r.cfg.worktreesDir, name: `job${job.id}-base`,
-          baseCommit: epic?.base_commit ?? (await checkRepo(this.r.cfg.projectRoot)), branches,
+          baseCommit: epic?.base_commit ?? (await checkRepo(this.r.cfg.projectRoot)), branches: await this.r.tech.substitute(job, branches),
         });
         if (!merged.ok) {
-          this.finishJob(job, {
-            status: 'failed',
-            error: `Không ghép được kết quả của các việc mà việc này phụ thuộc (xung đột ở ${merged.conflictFiles.join(', ') || 'không rõ'}).`,
-          });
+          const error = `Không ghép được kết quả của các việc mà việc này phụ thuộc (xung đột ở ${merged.conflictFiles.join(', ') || 'không rõ'}).`;
+          if (await this.r.tech.onConflict({ scope: 'base', id: job.id, result: merged, error })) return;
+          this.finishJob(job, { status: 'failed', error, conflict_files: JSON.stringify(merged.conflictFiles) });
           return;
         }
         baseCommit = merged.commit;
@@ -551,13 +550,17 @@ export class Jobs {
       return;
     }
     // Việc con lỗi mà không để lại bài: tự giao lại một lần trước khi để việc lớn kết luận thiếu phần đó.
-    if (task.kind === 'work' && task.status === 'failed') await this.autoReassign(job, task);
+    // Vẫn lỗi (đã tự giao lại, hoặc lỗi không giao lại được): chuyển cho Team Kỹ thuật (xem technician.mjs).
+    if (task.kind === 'work' && task.status === 'failed' && !(await this.autoReassign(job, task))) await this.r.tech.autoHandOff(task);
     if (task.kind === 'work' && task.status === 'submitted') {
       const pending = this.store.jobTasks(job.id).some((t) => t.kind === 'review' && t.subject_id === task.id && LEAD_OPEN.includes(t.status));
       if (!pending) this.r.createLeadTask({ kind: 'review', job, subject: task });
       this.r.schedule();
     } else if (task.kind === 'review' && ['done', 'failed'].includes(task.status)) {
       this.handleReviewEnded(job, task);
+      // Bị trả bài hết số lần: kỹ thuật viên sửa theo nhận xét cuối thay vì dừng chờ chủ.
+      const subject = task.verdict === 'reject_final' ? this.store.getTask(task.subject_id) : null;
+      if (subject?.status === 'failed' && subject.failure_code === 'rejected_final') await this.r.tech.autoHandOff(subject);
     } else if (task.kind === 'plan' && task.status === 'stopped') {
       await this.stop(job.id, 'Việc lớn bị dừng theo yêu cầu.');
       return;
@@ -572,7 +575,7 @@ export class Jobs {
    * (rejected_final) hay không kết luận được (review_no_verdict) thì không: đó là chuyện của con người quyết.
    */
   async autoReassign(job, task) {
-    if (parseContest(job) || task.reassigns >= 1) return false;
+    if (parseContest(job) || task.reassigns >= 1 || task.tech_from) return false; // kỹ thuật viên lỗi thì về chủ
     if (!REASSIGNABLE.includes(task.failure_code)) return false;
     const found = findMember(this.r.getTeams(), task.member);
     if (!found) return false;
@@ -648,6 +651,7 @@ export class Jobs {
     const job = this.store.getJob(jobId);
     if (!job || JOB_TERMINAL.includes(job.status)) return;
     this.store.updateJob(jobId, { status: 'stopped', error: reason, finished_at: Date.now() });
+    this.r.tech.stopFixesFor('job', jobId);
     if (job.epic_id) await this.r.epics.onJobFinished(this.store.getJob(jobId));
     for (const t of this.store.jobTasks(jobId)) {
       if (WORK_OPEN.includes(t.status)) {
@@ -691,7 +695,7 @@ export class Jobs {
   /** Tính lại trạng thái việc lớn từ trạng thái các việc con; khi mọi việc đã xong thì gộp nhánh và báo cáo. */
   async advance(jobId) {
     const job = this.store.getJob(jobId);
-    if (!job || JOB_TERMINAL.includes(job.status) || ['integrating', 'draft', 'waiting', 'blocked', 'awaiting_choice'].includes(job.status)) return;
+    if (!job || JOB_TERMINAL.includes(job.status) || ['integrating', 'fixing', 'draft', 'waiting', 'blocked', 'awaiting_choice'].includes(job.status)) return;
     if (parseContest(job)) {
       await this.contests.progress(jobId);
       return;
@@ -726,7 +730,8 @@ export class Jobs {
     try {
       result = await integrateBranches({
         projectRoot: this.r.cfg.projectRoot, worktreesDir: this.r.cfg.worktreesDir, name: `job${jobId}`,
-        baseCommit: job.base_commit, branches: approved.map((t) => t.branch),
+        // Nhánh nào kỹ thuật viên đã gỡ xung đột thì gộp bản đã gỡ.
+        baseCommit: job.base_commit, branches: await this.r.tech.substitute(job, approved.map((t) => t.branch)),
       });
     } catch (err) {
       this.finishJob(job, { status: 'attention', error: `Không gộp được nhánh: ${err.message}`, summary: this.buildSummary(job, tasks) });
@@ -734,10 +739,10 @@ export class Jobs {
     }
     const summary = this.buildSummary(job, tasks);
     if (!result.ok) {
-      this.finishJob(job, {
-        status: 'attention', summary, conflict_files: JSON.stringify(result.conflictFiles),
-        error: `Xung đột khi gộp nhánh ${result.failedBranch}. File xung đột: ${result.conflictFiles.join(', ') || '(không rõ)'}. Các nhánh đã gộp được: ${result.merged.join(', ') || 'không có'}.`,
-      });
+      const error = `Xung đột khi gộp nhánh ${result.failedBranch}. File xung đột: ${result.conflictFiles.join(', ') || '(không rõ)'}. Các nhánh đã gộp được: ${result.merged.join(', ') || 'không có'}.`;
+      // Nhờ kỹ thuật viên gỡ (nếu được): việc lớn chờ ở "fixing", gỡ xong thì gộp lại.
+      if (await this.r.tech.onConflict({ scope: 'job', id: jobId, result, error })) return;
+      this.finishJob(job, { status: 'attention', summary, conflict_files: JSON.stringify(result.conflictFiles), error });
       return;
     }
     const fields = { summary, merge_branch: result.branch, merge_worktree: result.dir };
@@ -827,7 +832,9 @@ export class Jobs {
     return [
       `# Duyệt bài nộp: việc #${subject.id} "${subject.title}"`,
       `task_id: ${subject.id}`,
-      `Người nộp: ${subject.member}. Số lần đã trả bài: ${subject.revisions}.`,
+      subject.tech_from
+        ? `Người nộp: ${subject.member} (kỹ thuật viên, tiếp quản việc của ${subject.tech_from} sau khi việc bị lỗi). Số lần đã trả bài: ${subject.revisions}.`
+        : `Người nộp: ${subject.member}. Số lần đã trả bài: ${subject.revisions}.`,
       ...(subject.partial
         ? [
           '',

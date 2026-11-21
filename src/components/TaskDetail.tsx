@@ -50,6 +50,19 @@ function stateLine(task: Task, now: number): string {
   }
 }
 
+/** Một dòng nói ca gỡ xung đột này gỡ cho đâu. */
+function mergeFixLine(task: Task): string {
+  try {
+    const info = JSON.parse(task.merge_fix ?? 'null') as { scope?: string; id?: number; failedBranch?: string; conflictFiles?: string[] } | null;
+    if (!info) return 'Ca gỡ xung đột gộp nhánh.';
+    const owner = info.scope === 'epic' ? `yêu cầu #${info.id}` : `việc lớn #${info.id}`;
+    const files = info.conflictFiles?.length ? ` File xung đột: ${info.conflictFiles.join(', ')}.` : '';
+    return `Gỡ xung đột khi gộp ${info.failedBranch ?? 'nhánh'} cho ${owner}.${files} Gỡ xong hệ thống tự gộp lại.`;
+  } catch {
+    return 'Ca gỡ xung đột gộp nhánh.';
+  }
+}
+
 export default function TaskDetail({ task, engines = [], events, now, onStop }: Props) {
   const logRef = useRef<HTMLOListElement>(null);
   // Thẻ con nhớ theo từng việc: mở việc khác thì về thẻ mặc định của việc đó.
@@ -91,6 +104,10 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
           <p className="muted">
             {task.member} · {task.role} · {taskModelLabel(task, engines)}{task.effort ? ` (${task.effort})` : ''}
           </p>
+          {task.tech_from && (
+            <p className="tech-line">Kỹ thuật viên {task.member} tiếp quản việc của {task.tech_from} sau khi việc bị lỗi.</p>
+          )}
+          {task.kind === 'mergefix' && <p className="tech-line">{mergeFixLine(task)}</p>}
         </div>
         <div className="dhead-side">
           <span className={`chip status-${task.status}`}>{task.status === 'submitted' ? 'Chờ Trưởng nhóm duyệt' : STATUS_LABEL[task.status]}</span>

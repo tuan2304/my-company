@@ -54,6 +54,8 @@ export function testConfig(root, project, local, overrides = {}) {
       claudeArgsPrefix: [FAKE_CLAUDE],
       quotaMarginMs: 0,
       autoRetryDelayMs: 0,
+      // Test của các tính năng khác không để Team Kỹ thuật tự tiếp quản việc lỗi (test của Team Kỹ thuật tự bật).
+      techAuto: false,
       ...overrides,
     },
   });
