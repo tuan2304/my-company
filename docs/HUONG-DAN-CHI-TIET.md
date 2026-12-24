@@ -1,6 +1,6 @@
 # My Company: hướng dẫn chi tiết
 
-Tài liệu tham khảo đầy đủ cho từng tính năng. Phần giới thiệu, cách hoạt động tổng quan và hướng dẫn cài đặt nằm ở [README](../README.md).
+Tài liệu tham khảo đầy đủ cho từng tính năng. Phần giới thiệu, cách hoạt động tổng quan và hướng dẫn cài đặt nằm ở [README](../README.md); chỉnh hồ sơ dự án, lệnh được phép, điện thoại, biến môi trường xem [Cài đặt nâng cao](CAI-DAT.md).
 
 **Mục lục:** [Cách dùng từng bước](#cách-dùng-từng-bước) · [Cách hoạt động chi tiết](#cách-hoạt-động) · [Yêu cầu cho cả công ty](#yêu-cầu-cho-cả-công-ty) · [Văn phòng](#văn-phòng) · [Việc lớn cho một team](#việc-lớn-cho-một-team) · [Thi đấu skill](#thi-đấu-skill-so-sánh-hai-bộ-skill) · [Nhân viên hỏi nhau](#nhân-viên-hỏi-nhau) · [Mẫu việc và việc định kỳ](#mẫu-việc-và-việc-định-kỳ) · [Báo cáo tuần](#báo-cáo-tuần) · [Dùng từ xa bằng điện thoại](#dùng-từ-xa-bằng-điện-thoại-tailscale--pin) · [Thông báo](#thông-báo-khi-có-việc-chờ-bạn) · [Cấu hình](#cấu-hình) · [Skill từ GitHub](#skill-từ-github)
 
@@ -22,13 +22,15 @@ Giám đốc đọc code, chốt hợp đồng chung (đường dẫn API, dữ 
 
 ### 3. Xem công ty làm việc
 
-Sang tab **Văn phòng**. Mỗi nhân viên chạy trong worktree và nhánh git riêng; trên màn hình bạn thấy ai đang đọc code, chạy lệnh, sửa file, chờ duyệt bài. Bấm vào một người để xem việc của họ.
+Văn phòng luôn nằm sau các cửa sổ. Mỗi nhân viên chạy trong worktree và nhánh git riêng; trên màn hình bạn thấy ai đang đọc code, chạy lệnh, sửa file, chờ duyệt bài. Bấm vào một người để xem việc của họ.
 
 ![Văn phòng ban ngày](images/van-phong.png)
 
 ![Văn phòng ban đêm](images/04-van-phong-2d.png)
 
-Các tab khác cho cùng dữ liệu theo cách khác: **Bảng kanban**, **Tải của team**, **Nhật ký hội thoại** giữa các tầng.
+Thanh bên cho cùng dữ liệu theo cách khác: **Bảng kanban**, **Tải của team**, **Tin nhắn** giữa các nhân viên.
+
+![Tin nhắn giữa các nhân viên](images/07-tin-nhan.png)
 
 ### 4. Duyệt kết quả (điểm dừng 2)
 
@@ -139,6 +141,15 @@ Ngoài hỏi Trưởng nhóm và đồng nghiệp, nhân viên có công cụ `a
 - Nhân viên chỉ chạy được các lệnh Bash nằm trong `allowed_commands` của hồ sơ dự án. Chưa có hồ sơ thì không chạy được lệnh nào. Ngoài danh sách, hook của công ty duyệt thêm ba thứ hay bị hỏi xin: **xóa file** trong thư mục làm việc (`rm`, chỉ trong thư mục của team hoặc thư mục nháp), **chạy `node <file trong thư mục làm việc>`** (không `-e`), và **lệnh ghép** bằng `&&`, `;`, `|` khi từng phần đều được phép. Lệnh đụng ra ngoài thư mục làm việc hay vào `.git` bị chặn kèm lý do để nhân viên khỏi thử lại tốn lượt.
 - Mỗi worktree có **thư mục nháp `.company-tmp/`**: nhân viên ghi file tạm, script thử, kết quả chạy vào đó thoải mái, không bị giới hạn thư mục của team, và không bao giờ được commit (có `.gitignore` tự loại trừ).
 - **Chặn cứng thư mục:** nhân viên chỉ sửa được trong thư mục của team khai ở `folders` của `local/project.md` (hook `server/path-guard.mjs`). Không ai đọc hay sửa được `.env`, `.git` hay file ngoài worktree. Hook gọi lệnh `node`, nên `node` phải có trong PATH (`npm run doctor` kiểm tra).
+
+### Cơ chế bên dưới
+
+- **Mỗi việc một worktree và một nhánh git** (`company/<tên>-task<số>`), đặt ở thư mục anh em `<tên-dự-án>-worktrees/`. Công cụ tự commit khi xong. Code bạn đang viết dở không bị đụng tới.
+- **Một nhân viên = một tiến trình `claude -p`** với model, mức suy luận, công cụ và skill theo file vai trò trong `teams/`. Việc lỗi giữa chừng được tiếp tục bằng `--resume` (giữ nguyên phiên cũ).
+- **Giao tiếp qua MCP của công ty.** Giám đốc, Trưởng nhóm và nhân viên gọi công cụ như `assign_to_member`, `approve`, `reject`, `ask_lead`, `ask_owner`. Máy chủ ép luật (giới hạn tải, số lần hỏi, không chồng lấn phạm vi).
+- **Chọn model theo độ khó.** Một lần gọi `haiku` nhỏ đánh giá độ khó rồi chọn model: đơn giản dùng `haiku`, bình thường dùng `sonnet`, khó dùng `opus`. Áp dụng cho mọi bước, kể cả Giám đốc và Trưởng nhóm lập kế hoạch, duyệt bài, trả lời câu hỏi (các bước này thấp nhất là `sonnet`); bảng chọn ở `server/levels.mjs`. Việc hết lượt mà chưa xong tự nâng một bậc, rồi tự làm tiếp một lần; vẫn chưa xong thì phần đã làm được nộp cho Trưởng nhóm quyết thay vì mất. Việc con lỗi không để lại bài được tự giao lại một lần; việc của team chờ việc khác không bị đánh lỗi dây chuyền mà chờ bạn quyết. Bài "báo có file mà nhánh trống" bị đánh lỗi thay vì được duyệt; yêu cầu có nhánh gộp rỗng không duyệt được; việc lớn trong yêu cầu đã đóng đưa riêng vào dự án được. Việc con bị ép nhỏ (khoảng 3 file) và đề bài có sẵn bản đồ file để nhân viên không tốn lượt dò thư mục.
+- **Hạn mức Pro:** đọc từ sự kiện `rate_limit_event` của Claude; hết thì lưu việc dở, cả công ty nghỉ, tới giờ hồi thì tự làm tiếp. Công cụ gỡ `ANTHROPIC_API_KEY` khỏi mọi tiến trình con nên không bao giờ tính tiền API.
+- **Văn phòng phản ánh dữ liệu thật.** Mô phỏng lấy trạng thái việc qua WebSocket (ai đọc code thì ra thư viện, ai chạy lệnh thì vào phòng server, giấy bay khi giao việc, nộp bài, trả bài).
 
 ### Yêu cầu cho cả công ty
 
@@ -283,7 +294,7 @@ Có hai cách đặt, và chúng khác nhau ở chỗ công cụ của dự án 
 | Cách đặt | Ví dụ | Ghi chú |
 |---|---|---|
 | Ngang hàng với dự án (khuyến nghị cho dự án có tsconfig `include: ["**/*.ts"]`) | `D:\my-company`, rồi bấm **Thêm thư mục** trên giao diện để chọn `D:\du-an` | Dự án không biết có my-company, không gì bị quét nhầm. Chưa chọn thì công ty vẫn mở nhưng chưa nhận việc |
-| Lồng trong dự án, tên có dấu chấm | `<dự án>\.my-company` | Mặc định của README. `tsc` bỏ qua thư mục ẩn khi gặp `**`; `eslint`/test thì tùy cấu hình |
+| Lồng trong dự án, tên có dấu chấm | `<dự án>\.my-company` | `tsc` bỏ qua thư mục ẩn khi gặp `**`; `eslint`/test thì tùy cấu hình |
 | Lồng trong dự án, tên không có dấu chấm | `<dự án>\my-company` | Dễ bị quét nhầm: phải thêm `my-company` vào exclude/ignore của dự án |
 
 Khi bị quét nhầm, `npx tsc --noEmit` của dự án chủ đỏ cả trăm lỗi (đã gặp ~220 lỗi trên một dự án Next.js), toàn bộ nằm trong my-company, trong khi `tsc` chạy ngay trong thư mục my-company thì sạch. Nguyên nhân:
