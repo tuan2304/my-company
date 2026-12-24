@@ -11,6 +11,8 @@ import { git, gitResult, safeName } from './worktree.mjs';
  * không bao giờ lẫn sang dự án kia. Dự án khai theo cách cũ (root: trong local/project.md, --project...) có id "main" và giữ nguyên chỗ cũ.
  */
 export const MAIN = 'main';
+/** Chưa mở dự án nào (đã bỏ hết khỏi danh sách): dữ liệu để riêng, không lẫn vào dự án cũ. */
+export const NONE = 'none';
 
 /** Lỗi do lựa chọn của người dùng: hiện nguyên câu trên giao diện. */
 export class ProjectError extends Error {}
@@ -21,11 +23,12 @@ export function readRegistry(localDir) {
   try {
     const raw = JSON.parse(fs.readFileSync(registryFile(localDir), 'utf8'));
     const projects = (Array.isArray(raw.projects) ? raw.projects : []).filter(
-      (p) => p && /^[a-z0-9][a-z0-9_-]*$/.test(p.id ?? '') && p.id !== MAIN && typeof p.root === 'string' && path.isAbsolute(p.root),
+      (p) => p && /^[a-z0-9][a-z0-9_-]*$/.test(p.id ?? '') && p.id !== MAIN && p.id !== NONE && typeof p.root === 'string' && path.isAbsolute(p.root),
     );
-    return { current: projects.some((p) => p.id === raw.current) ? raw.current : MAIN, projects };
+    // hideMain: chủ đã bỏ dự án chính (khai trong local/project.md) khỏi danh sách.
+    return { current: projects.some((p) => p.id === raw.current) ? raw.current : MAIN, projects, hideMain: raw.hideMain === true };
   } catch {
-    return { current: MAIN, projects: [] };
+    return { current: MAIN, projects: [], hideMain: false };
   }
 }
 
@@ -53,6 +56,8 @@ const isDrive = (dir) => path.dirname(dir) === dir;
 /** Mọi dự án đã biết, dự án đang mở có `current: true`. `missing`: thư mục đã bị xóa hoặc đổi chỗ. */
 export function listProjects(cfg) {
   const out = [];
+  const registry = readRegistry(cfg.sharedLocalDir);
+  const asked = cfg.mainRootSource === 'flag' || cfg.mainRootSource === 'env'; // chỉ đích danh bằng lệnh thì luôn hiện
   let mainName = path.basename(cfg.mainRoot);
   let hasProfile = false;
   try {
@@ -63,8 +68,8 @@ export function listProjects(cfg) {
     hasProfile = true; // hồ sơ hỏng: vẫn hiện dự án, lỗi được báo ở chỗ khác
   }
   // Chưa từng khai dự án nào thì "main" chỉ là thư mục cha của công cụ (ví dụ D:\): không đưa vào danh sách.
-  if (cfg.mainRootSource !== 'parent' || hasProfile || isGit(cfg.mainRoot)) out.push({ id: MAIN, name: mainName, root: cfg.mainRoot });
-  for (const p of readRegistry(cfg.sharedLocalDir).projects) out.push({ id: p.id, name: p.name || path.basename(p.root), root: p.root });
+  if ((asked || !registry.hideMain) && (cfg.mainRootSource !== 'parent' || hasProfile || isGit(cfg.mainRoot))) out.push({ id: MAIN, name: mainName, root: cfg.mainRoot });
+  for (const p of registry.projects) out.push({ id: p.id, name: p.name || path.basename(p.root), root: p.root });
   return out.map((p) => ({ ...p, current: p.id === cfg.projectId, missing: !fs.existsSync(p.root) }));
 }
 
@@ -183,6 +188,12 @@ export async function addProject(cfg, { path: dir, initGit: allowInit = false })
     }
   }
   if (known) return known;
+  const before = readRegistry(cfg.sharedLocalDir);
+  // Thêm lại dự án chính đã bỏ: hiện lại đúng dự án đó, còn nguyên hồ sơ và việc cũ.
+  if (before.hideMain && key(cfg.mainRoot) === key(found.root)) {
+    writeRegistry(cfg.sharedLocalDir, { ...before, hideMain: false });
+    return listProjects(cfg).find((p) => p.id === MAIN);
+  }
 
   const id = `${safeName(found.name) || 'du-an'}-${crypto.createHash('sha1').update(key(found.root)).digest('hex').slice(0, 6)}`;
   const { localDir } = projectDirs({ localDir: cfg.sharedLocalDir, dataDir: cfg.sharedDataDir }, id);
@@ -198,10 +209,16 @@ export async function addProject(cfg, { path: dir, initGit: allowInit = false })
   return listProjects(cfg).find((p) => p.id === id);
 }
 
-/** Bỏ khỏi danh sách. Không xóa gì: thư mục dự án, hồ sơ và sổ việc cũ đều còn, thêm lại là thấy. */
+/**
+ * Bỏ khỏi danh sách. Không xóa gì: thư mục dự án, hồ sơ và sổ việc cũ đều còn, thêm lại là thấy.
+ * Bỏ dự án đang mở thì trả về dự án cần mở thay (`NONE` nếu không còn dự án nào); không thì trả về null.
+ */
 export function removeProject(cfg, id) {
-  if (id === cfg.projectId) throw new ProjectError('Dự án đang mở nên chưa bỏ được. Hãy mở dự án khác trước.');
-  if (id === MAIN) throw new ProjectError('Dự án này khai trong local/project.md nên không bỏ được từ đây.');
   const registry = readRegistry(cfg.sharedLocalDir);
-  writeRegistry(cfg.sharedLocalDir, { ...registry, projects: registry.projects.filter((p) => p.id !== id) });
+  if (id === MAIN && (cfg.mainRootSource === 'flag' || cfg.mainRootSource === 'env')) {
+    throw new ProjectError('Dự án này được chỉ định lúc khởi động (--project hoặc COMPANY_PROJECT_ROOT). Hãy khởi động lại mà không chỉ định nữa.');
+  }
+  writeRegistry(cfg.sharedLocalDir, { ...registry, hideMain: registry.hideMain || id === MAIN, projects: registry.projects.filter((p) => p.id !== id) });
+  if (id !== cfg.projectId) return null;
+  return listProjects(cfg).find((p) => !p.missing && isGit(p.root))?.id ?? NONE;
 }

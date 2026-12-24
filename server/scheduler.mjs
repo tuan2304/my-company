@@ -2,7 +2,7 @@ import { UserError } from './errors.mjs';
 import { renderTemplate } from './templates.mjs';
 
 /**
- * Việc định kỳ (ví dụ mỗi sáng kiểm tra build). Mặc định TẮT; khi bật, các quy tắc sau giữ cho nó không đốt hạn mức Pro:
+ * Việc định kỳ (ví dụ mỗi sáng kiểm tra build). Mặc định TẮT; khi bật, các quy tắc sau giữ cho nó không đốt hạn mức:
  * - mỗi lịch chỉ có tối đa một lần chạy đang mở (lần trước chưa xong thì không giao thêm);
  * - bỏ qua khi công ty đang tạm dừng (hết hạn mức hoặc bạn bấm tạm dừng);
  * - trần số lần chạy tự động mỗi ngày;

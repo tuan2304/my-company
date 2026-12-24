@@ -140,10 +140,13 @@ interface Props {
   error: string | null;
   onReload: () => void;
   onOpen: (project: ProjectEntry) => void;
+  /** Vừa bỏ dự án đang mở: máy chủ đang chuyển sang dự án này ("none" nếu không còn dự án nào). */
+  onSwitch: (id: string) => void;
 }
 
 /** Danh sách dự án của công ty: thêm bằng cách chọn thư mục, bấm để chuyển sang dự án khác. */
-export default function ProjectsPanel({ projects, canAdd, picking, onPicking, error, onReload, onOpen }: Props) {
+export default function ProjectsPanel({ projects, canAdd, picking, onPicking, error, onReload, onOpen, onSwitch }: Props) {
+  const [asking, setAsking] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
   if (picking && canAdd) {
@@ -161,10 +164,16 @@ export default function ProjectsPanel({ projects, canAdd, picking, onPicking, er
 
   const remove = async (p: ProjectEntry) => {
     try {
-      await api(`/api/projects/${p.id}/remove`, { method: 'POST' });
+      const { opening } = await api<{ opening: string | null }>(`/api/projects/${p.id}/remove`, { method: 'POST' });
       setRemoveError(null);
+      setAsking(null);
+      if (opening) {
+        onSwitch(opening);
+        return;
+      }
     } catch (err) {
       setRemoveError(textOf(err));
+      setAsking(null);
     }
     onReload();
   };
@@ -189,13 +198,16 @@ export default function ProjectsPanel({ projects, canAdd, picking, onPicking, er
                 <strong>{p.name}</strong>
                 <span title={p.root}>{p.missing ? `Không thấy thư mục: ${p.root}` : p.root}</span>
               </div>
-              {p.current ? (
-                <span className="project-now"><Icon name="check" size={16} />Đang mở</span>
-              ) : (
-                <>
-                  {canAdd && p.id !== 'main' && <button type="button" className="icon-btn" aria-label={`Bỏ ${p.name} khỏi danh sách`} title="Bỏ khỏi danh sách (không xóa file nào)" onClick={() => void remove(p)}><Icon name="x" size={16} /></button>}
-                  <button type="button" className="secondary small" disabled={p.missing} onClick={() => onOpen(p)}>Mở</button>
-                </>
+              {asking !== p.id && (p.current
+                ? <span className="project-now"><Icon name="check" size={16} />Đang mở</span>
+                : <button type="button" className="secondary small" disabled={p.missing} onClick={() => onOpen(p)}>Mở</button>)}
+              {asking !== p.id && canAdd && <button type="button" className="secondary small project-drop" aria-label={`Bỏ dự án ${p.name}`} onClick={() => { setRemoveError(null); setAsking(p.id); }}>Bỏ dự án</button>}
+              {asking === p.id && (
+                <div className="project-ask" role="group" aria-label={`Bỏ dự án ${p.name}?`}>
+                  <span>Bỏ khỏi công ty? Không xóa file nào.</span>
+                  <button type="button" className="danger small" autoFocus onClick={() => void remove(p)}>Bỏ</button>
+                  <button type="button" className="secondary small" onClick={() => setAsking(null)}>Thôi</button>
+                </div>
               )}
             </li>
           ))}
@@ -206,7 +218,7 @@ export default function ProjectsPanel({ projects, canAdd, picking, onPicking, er
       ) : (
         <p className="muted">Muốn thêm thư mục mới, hãy làm trên máy tính đang chạy công ty.</p>
       )}
-      {projects && projects.length > 0 && <p className="muted projects-note">Mỗi dự án có công việc, tin nhắn và báo cáo riêng. Việc đang chờ ở dự án cũ được giữ nguyên, mở lại là làm tiếp.</p>}
+      {projects && projects.length > 0 && <p className="muted projects-note">Mỗi dự án có công việc, tin nhắn và báo cáo riêng. Việc đang chờ ở dự án cũ được giữ nguyên, mở lại là làm tiếp. Bỏ một dự án thì thư mục và việc cũ vẫn còn, thêm lại là thấy.</p>}
     </div>
   );
 }

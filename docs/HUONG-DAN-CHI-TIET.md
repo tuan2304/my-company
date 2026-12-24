@@ -62,7 +62,7 @@ git merge company/epic<số>            # lấy về nếu ưng ý
 
 ### Khi có thứ cần bạn
 
-Khối **Cần bạn quyết** ở đầu trang liệt kê kế hoạch hoặc kết quả đang chờ, việc có xung đột hay vượt giới hạn, **việc bị lỗi** và **nhân viên đang hỏi bạn**. Tiêu đề tab hiện số việc chờ và có tiếng chuông nhẹ. Hết hạn mức Pro thì cả công ty nghỉ, tới giờ hạn mức hồi thì tự làm tiếp.
+Khối **Cần bạn quyết** ở đầu trang liệt kê kế hoạch hoặc kết quả đang chờ, việc có xung đột hay vượt giới hạn, **việc bị lỗi** và **nhân viên đang hỏi bạn**. Tiêu đề tab hiện số việc chờ và có tiếng chuông nhẹ. Hết hạn mức thì cả công ty nghỉ, tới giờ hạn mức hồi thì tự làm tiếp.
 
 ### Khi nhân viên bị lỗi
 
@@ -100,7 +100,7 @@ Cách làm:
 
 - **Tiếp quản đúng việc đang lỗi**, không tạo việc mới: kỹ thuật viên làm tiếp trên phần người trước đã làm (cùng nhánh), phiên mới, kèm **hồ sơ ca lỗi** (lỗi gì, hệ thống đã thử gì, nhật ký cuối, nhận xét của Trưởng nhóm, báo cáo lần cuối). Họ chỉ được sửa trong **phạm vi của việc gốc** (thư mục team gốc, phạm vi việc con) và theo quy tắc của vai trò gốc. Bài nộp đi qua Trưởng nhóm duyệt như thường; Trưởng nhóm thấy rõ "kỹ thuật viên, tiếp quản việc của ...".
 - **Gỡ xung đột**: hệ thống gộp sẵn nhánh bị xung đột vào một thư mục làm việc (còn dấu `<<<<<<<`), kỹ thuật viên gỡ sao cho giữ đủ ý của cả hai phía, chạy test, rồi hệ thống commit và **gộp lại bằng nhánh đã gỡ**. Trong lúc gỡ, việc lớn/yêu cầu ở trạng thái "Kỹ thuật đang gỡ xung đột". Còn sót dấu xung đột thì hệ thống không commit và trả về cho bạn.
-- **Mỗi việc chỉ tự chuyển một lần** (mỗi nhánh xung đột một lần, tối đa ba lần cho một việc lớn/yêu cầu) để không tốn quá nhiều hạn mức Pro. Kỹ thuật viên cũng không cứu được thì việc mới vào "Cần bạn quyết"; khối xử lý lỗi ghi rõ "Kỹ thuật viên ... đã tiếp quản mà vẫn lỗi". Thông báo đẩy "việc bị lỗi" chỉ gửi khi việc thật sự về tay bạn.
+- **Mỗi việc chỉ tự chuyển một lần** (mỗi nhánh xung đột một lần, tối đa ba lần cho một việc lớn/yêu cầu) để không tốn quá nhiều hạn mức. Kỹ thuật viên cũng không cứu được thì việc mới vào "Cần bạn quyết"; khối xử lý lỗi ghi rõ "Kỹ thuật viên ... đã tiếp quản mà vẫn lỗi". Thông báo đẩy "việc bị lỗi" chỉ gửi khi việc thật sự về tay bạn.
 - Không chuyển: lỗi do máy hoặc cấu hình (không có lệnh claude, engine không hỗ trợ, nhân viên bị xóa), lượt của Trưởng nhóm/Giám đốc (đó là việc giao việc/đánh giá), Trưởng nhóm không kết luận được, việc thi đấu skill.
 - **Nút tay**: khối xử lý lỗi của việc có **Chuyển cho Kỹ thuật** (nhận lời dặn, bấm được cả khi đã chuyển một lần). Việc lớn/yêu cầu dừng vì xung đột có **Nhờ Kỹ thuật gỡ xung đột**.
 - **Bật/tắt**: menu **Công ty > Team Kỹ thuật tự cứu việc lỗi** ở thanh trên cùng (hoặc biến môi trường `COMPANY_TECH_AUTO=0`). Tắt thì việc lỗi về thẳng tay bạn như trước, các nút tay vẫn dùng được.
@@ -148,7 +148,7 @@ Ngoài hỏi Trưởng nhóm và đồng nghiệp, nhân viên có công cụ `a
 - **Một nhân viên = một tiến trình `claude -p`** với model, mức suy luận, công cụ và skill theo file vai trò trong `teams/`. Việc lỗi giữa chừng được tiếp tục bằng `--resume` (giữ nguyên phiên cũ).
 - **Giao tiếp qua MCP của công ty.** Giám đốc, Trưởng nhóm và nhân viên gọi công cụ như `assign_to_member`, `approve`, `reject`, `ask_lead`, `ask_owner`. Máy chủ ép luật (giới hạn tải, số lần hỏi, không chồng lấn phạm vi).
 - **Chọn model theo độ khó.** Một lần gọi `haiku` nhỏ đánh giá độ khó rồi chọn model: đơn giản dùng `haiku`, bình thường dùng `sonnet`, khó dùng `opus`. Áp dụng cho mọi bước, kể cả Giám đốc và Trưởng nhóm lập kế hoạch, duyệt bài, trả lời câu hỏi (các bước này thấp nhất là `sonnet`); bảng chọn ở `server/levels.mjs`. Việc hết lượt mà chưa xong tự nâng một bậc, rồi tự làm tiếp một lần; vẫn chưa xong thì phần đã làm được nộp cho Trưởng nhóm quyết thay vì mất. Việc con lỗi không để lại bài được tự giao lại một lần; việc của team chờ việc khác không bị đánh lỗi dây chuyền mà chờ bạn quyết. Bài "báo có file mà nhánh trống" bị đánh lỗi thay vì được duyệt; yêu cầu có nhánh gộp rỗng không duyệt được; việc lớn trong yêu cầu đã đóng đưa riêng vào dự án được. Việc con bị ép nhỏ (khoảng 3 file) và đề bài có sẵn bản đồ file để nhân viên không tốn lượt dò thư mục.
-- **Hạn mức Pro:** đọc từ sự kiện `rate_limit_event` của Claude; hết thì lưu việc dở, cả công ty nghỉ, tới giờ hồi thì tự làm tiếp. Công cụ gỡ `ANTHROPIC_API_KEY` khỏi mọi tiến trình con nên không bao giờ tính tiền API.
+- **Hạn mức:** đọc từ sự kiện `rate_limit_event` của Claude; hết thì lưu việc dở, cả công ty nghỉ, tới giờ hồi thì tự làm tiếp. Công cụ gỡ `ANTHROPIC_API_KEY` khỏi mọi tiến trình con nên không bao giờ tính tiền API.
 - **Văn phòng phản ánh dữ liệu thật.** Mô phỏng lấy trạng thái việc qua WebSocket (ai đọc code thì ra thư viện, ai chạy lệnh thì vào phòng server, giấy bay khi giao việc, nộp bài, trả bài).
 
 ### Yêu cầu cho cả công ty
@@ -197,7 +197,7 @@ Văn phòng phản ánh công việc thật, không cần mở bảng việc:
 | Việc vừa lỗi | Đèn đỏ, nhân viên gãi đầu, bóng nói "Việc bị lỗi" (tắt sau 15 phút hoặc khi nhận việc mới) |
 | Kế hoạch hoặc kết quả chờ bạn duyệt, việc cần bạn xử lý | Giám đốc (hoặc Trưởng nhóm) giơ tay, đèn vàng nhấp nháy, đèn trên bàn Chủ nhấp nháy |
 | Việc, việc lớn, yêu cầu xong | Giấy xanh lá bay vào tủ ở phòng Hồ sơ, tóe vài đốm sáng |
-| Hết hạn mức Pro | Cả công ty ra khu nghỉ; bảng hiệu đếm ngược tới lúc hạn mức hồi, hết giờ thì mọi người về bàn |
+| Hết hạn mức | Cả công ty ra khu nghỉ; bảng hiệu đếm ngược tới lúc hạn mức hồi, hết giờ thì mọi người về bàn |
 | **Không có việc gì** | Nhân viên không ngồi yên: tại bàn thì vươn vai, nhấp cà phê, nhìn quanh; lúc thì đi pha cà phê ở pantry, họp đứng ở phòng họp, ngắm cửa sổ, vào WC, đọc sách ở thư viện, ra khu nghỉ. Không quá 40% số người ra ngoài cùng lúc; có việc được giao là bỏ dở và về bàn ngay |
 
 Đèn trên bàn: xanh lá đang làm, xanh dương chờ Trưởng nhóm duyệt bài, cam có việc đang chờ, cam nhấp nháy quá tải, đỏ vừa lỗi, vàng nhấp nháy chờ bạn quyết, xám rảnh.
@@ -231,7 +231,7 @@ preview:
   wait_seconds: 90
 ```
 
-Không khai `preview` hoặc không có Edge/Chrome (đặt `COMPANY_BROWSER` nếu cài chỗ lạ) thì cuộc thi vẫn chạy, chỉ không có ảnh và cửa sổ ghi rõ lý do. Lưu ý: mỗi cuộc thi tốn 3 lượt chạy trong hạn mức Pro (kế hoạch của Trưởng nhóm và hai nhân viên, chụp ảnh thì không tốn); một lần thi chỉ là một mẫu nên chưa phải kết luận chắc chắn; `ui-ux-pro-max` cần chạy script Python mà nhân viên chưa được phép chạy nên thực tế gần như không có tác dụng ở cả hai bên.
+Không khai `preview` hoặc không có Edge/Chrome (đặt `COMPANY_BROWSER` nếu cài chỗ lạ) thì cuộc thi vẫn chạy, chỉ không có ảnh và cửa sổ ghi rõ lý do. Lưu ý: mỗi cuộc thi tốn 3 lượt chạy trong hạn mức (kế hoạch của Trưởng nhóm và hai nhân viên, chụp ảnh thì không tốn); một lần thi chỉ là một mẫu nên chưa phải kết luận chắc chắn; `ui-ux-pro-max` cần chạy script Python mà nhân viên chưa được phép chạy nên thực tế gần như không có tác dụng ở cả hai bên.
 
 ### Nhân viên hỏi nhau
 
@@ -244,18 +244,18 @@ Nhân viên đang làm việc có bốn công cụ hỏi (qua MCP của công ty
 Hồ sơ dự án có thể khai `worktree_links: [node_modules]` để nối thư mục phụ thuộc của dự án vào mỗi worktree (mặc định là `node_modules`, không bị commit; trong đó chỉ đọc được, không sửa được), và `worktree_copies: [AGENTS.md]` để chép file bị gitignore mà nhân viên cần đọc vào worktree (không commit, không chép `.env*`).
 - **Độ khó tự động:** mặc định hệ thống tự đánh giá độ khó của việc (một lần gọi `haiku` nhỏ) rồi chọn model: Đơn giản dùng `haiku`, Bình thường theo vai trò (`sonnet`), Khó dùng `opus`. Giám đốc và Trưởng nhóm lập kế hoạch cũng được đánh giá như vậy (thấp nhất là `sonnet`); duyệt bài, kiểm tra kết quả và trả lời câu hỏi theo độ khó của việc gốc. Bảng chọn ở `server/levels.mjs`. Việc hết số lượt mà chưa xong thì tự nâng một bậc và làm tiếp. Bạn có thể ép một mức khi giao việc. Không có model `fable`.
 - Tối đa 6 agent chạy cùng lúc (`COMPANY_MAX_CONCURRENT`), mỗi nhân viên một việc một lúc.
-- **Hết hạn mức Pro:** việc đang dở được lưu, cả công ty nghỉ đến giờ hạn mức hồi (đọc từ sự kiện `rate_limit_event`), rồi tự làm tiếp bằng `--resume`. Không dùng API.
+- **Hết hạn mức:** việc đang dở được lưu, cả công ty nghỉ đến giờ hạn mức hồi (đọc từ sự kiện `rate_limit_event`), rồi tự làm tiếp bằng `--resume`. Không dùng API.
 - Máy chủ chỉ nghe ở `127.0.0.1` và từ chối yêu cầu có `Host` hoặc `Origin` lạ.
 
 ### Mẫu việc và việc định kỳ
 
 Tab **"Mẫu & lịch"** và ô **"Dùng mẫu có sẵn"** trong các form giao việc.
 - **Mẫu việc** là tệp `templates/<id>.md` (frontmatter: `name`, `kind: epic|job`, `team` cho job, `fields` là các ô cần điền, `title`, `acceptance`; thân tệp là nội dung giao việc, có chỗ điền `{{khóa}}`). Có sẵn bốn mẫu: Sửa lỗi, Viết tính năng, Viết báo cáo hoặc tài liệu, Kiểm tra build và test. Mẫu riêng của bạn đặt trong `local/templates/` (cùng tên thì ghi đè mẫu gốc; mẫu hỏng bị bỏ qua và báo lỗi, không làm hỏng mẫu khác). Giá trị bạn nhập không bao giờ bị diễn giải lại như mẫu.
-- **Việc định kỳ**: chọn mẫu, giờ chạy (giờ máy), các thứ trong tuần, tối đa mấy lần mỗi ngày. **Lịch tạo ra luôn tắt**, bạn bật tay. Khi bật, đến giờ công ty tự giao việc và việc đó tốn hạn mức Pro dù bạn không có mặt, nên có các chốt: mỗi lịch chỉ có **một lần chạy đang mở** (lần trước chưa xong hoặc đang chờ bạn xem thì không giao thêm), **bỏ qua khi công ty đang tạm dừng** (hết hạn mức hoặc bạn bấm nhường chỗ), **trần số lần mỗi ngày** (mặc định 2), lỡ giờ vì máy tắt thì **chạy bù một lần** nếu còn trong 3 giờ (quá thì bỏ lượt, không bù dồn), giao lỗi thì ghi lại và thử lại sau 10 phút. Mẫu kiểu việc lớn giao thẳng cho team; mẫu kiểu yêu cầu vẫn dừng ở bước chờ bạn duyệt kế hoạch. Máy chủ phải đang chạy thì lịch mới chạy.
+- **Việc định kỳ**: chọn mẫu, giờ chạy (giờ máy), các thứ trong tuần, tối đa mấy lần mỗi ngày. **Lịch tạo ra luôn tắt**, bạn bật tay. Khi bật, đến giờ công ty tự giao việc và việc đó tốn hạn mức dù bạn không có mặt, nên có các chốt: mỗi lịch chỉ có **một lần chạy đang mở** (lần trước chưa xong hoặc đang chờ bạn xem thì không giao thêm), **bỏ qua khi công ty đang tạm dừng** (hết hạn mức hoặc bạn bấm nhường chỗ), **trần số lần mỗi ngày** (mặc định 2), lỡ giờ vì máy tắt thì **chạy bù một lần** nếu còn trong 3 giờ (quá thì bỏ lượt, không bù dồn), giao lỗi thì ghi lại và thử lại sau 10 phút. Mẫu kiểu việc lớn giao thẳng cho team; mẫu kiểu yêu cầu vẫn dừng ở bước chờ bạn duyệt kế hoạch. Máy chủ phải đang chạy thì lịch mới chạy.
 
 ### Báo cáo tuần
 
-Tab **"Báo cáo"** (và `GET /api/report?week=2026-W45`, thêm `&format=md` để tải Markdown). Tuần theo chuẩn ISO (thứ Hai đến Chủ nhật, giờ máy); việc tính vào tuần chứa lúc nó kết thúc. Báo cáo chỉ đọc dữ liệu đã có nên không tốn hạn mức: số việc xong, bị trả bài, lỗi, thời gian chạy, token, theo từng team và từng người (xếp hạng "ai làm nhiều nhất" chỉ tính việc làm của nhân viên; lượt lập kế hoạch và duyệt bài của Trưởng nhóm, Giám đốc đếm riêng), so với tuần trước, cùng mức dùng hạn mức Pro. "Giá API ước tính" chỉ để so sánh giữa các team, bạn dùng gói Pro nên không bị tính khoản đó. Mức dùng hạn mức được ghi từ khi có chức năng này (mỗi 10 phút một mẫu, và luôn ghi lúc chạm trần hoặc hết chặn), nên các tuần trước đó hiện "chưa có dữ liệu hạn mức".
+Tab **"Báo cáo"** (và `GET /api/report?week=2026-W45`, thêm `&format=md` để tải Markdown). Tuần theo chuẩn ISO (thứ Hai đến Chủ nhật, giờ máy); việc tính vào tuần chứa lúc nó kết thúc. Báo cáo chỉ đọc dữ liệu đã có nên không tốn hạn mức: số việc xong, bị trả bài, lỗi, thời gian chạy, token, theo từng team và từng người (xếp hạng "ai làm nhiều nhất" chỉ tính việc làm của nhân viên; lượt lập kế hoạch và duyệt bài của Trưởng nhóm, Giám đốc đếm riêng), so với tuần trước, cùng mức dùng hạn mức. "Giá API ước tính" chỉ để so sánh giữa các team, bạn dùng gói đăng ký nên không bị tính khoản đó. Mức dùng hạn mức được ghi từ khi có chức năng này (mỗi 10 phút một mẫu, và luôn ghi lúc chạm trần hoặc hết chặn), nên các tuần trước đó hiện "chưa có dữ liệu hạn mức".
 
 ### Dùng từ xa bằng điện thoại (Tailscale + PIN)
 

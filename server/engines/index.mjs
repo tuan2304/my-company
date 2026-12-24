@@ -2,8 +2,9 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { agyEngine } from './agy.mjs';
 import { claudeEngine } from './claude.mjs';
+import { codexEngine } from './codex.mjs';
 
-const ENGINES = { [claudeEngine.id]: claudeEngine, [agyEngine.id]: agyEngine };
+const ENGINES = { [claudeEngine.id]: claudeEngine, [agyEngine.id]: agyEngine, [codexEngine.id]: codexEngine };
 
 export function listEngines() {
   return Object.values(ENGINES);

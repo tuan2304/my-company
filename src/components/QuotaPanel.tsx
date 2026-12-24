@@ -15,7 +15,7 @@ export default function QuotaPanel({ company, now }: { company: CompanyState; no
     <div className="quota" aria-label="Hạn mức">
       {paused && (
         <p className="notice">
-          {many ? 'Mọi AI đã liên kết đều hết hạn mức.' : 'Hết hạn mức Pro.'} Cả công ty nghỉ giải lao, làm tiếp sau{' '}
+          {many ? 'Mọi AI đã liên kết đều hết hạn mức.' : 'Hết hạn mức.'} Cả công ty nghỉ giải lao, làm tiếp sau{' '}
           <strong>{formatCountdown(company.pausedUntil, now)}</strong> (lúc {formatClock(company.pausedUntil)}).
         </p>
       )}

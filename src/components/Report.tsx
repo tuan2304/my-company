@@ -83,12 +83,12 @@ export default function Report({ signature }: Props) {
           <div className="stat"><strong>{num(t.output_tokens)}</strong><span>token ra</span></div>
         </div>
         <p className="muted">
-          Giá API ước tính ${t.est_cost_usd.toFixed(2)}: chỉ để so sánh giữa các team, bạn dùng gói Pro nên không bị tính khoản này. Lỗi {t.work_failed}, bị dừng {t.work_stopped}.
+          Giá API ước tính ${t.est_cost_usd.toFixed(2)}: chỉ để so sánh giữa các team, bạn dùng gói đăng ký nên không bị tính khoản này. Lỗi {t.work_failed}, bị dừng {t.work_stopped}.
         </p>
       </div>
 
       <div className="card">
-        <h2>Hạn mức Pro</h2>
+        <h2>Hạn mức đã dùng</h2>
         {report.quota.samples === 0 ? (
           <p className="muted">Chưa có dữ liệu hạn mức trong tuần này. Số liệu được ghi từ khi có chức năng báo cáo, mỗi 10 phút một mẫu khi công ty đang chạy.</p>
         ) : (

@@ -62,7 +62,7 @@ export function buildClaudeArgs({ task, role, project, systemFile, pluginDir, re
     '--permission-mode', 'default',
     '--max-turns', String(role.max_turns),
     // Bỏ cấu hình người dùng (hook, plugin của bạn) để không tốn hạn mức vào ngữ cảnh thừa.
-    // Không dùng --bare: chế độ đó chỉ nhận khóa API, không dùng được với gói Pro.
+    // Không dùng --bare: chế độ đó chỉ nhận khóa API, không dùng được với gói đăng ký.
     '--setting-sources', 'project,local',
     '--strict-mcp-config',
     '--append-system-prompt-file', systemFile,
@@ -255,23 +255,19 @@ export const claudeEngine = {
       found = true;
       checks.push(result('claude', 'ok', `Claude Code ${version}`));
     } catch {
-      checks.push(result('claude', 'fail', `Không chạy được "${cfg.claudeBin}"`, 'Hãy cài Claude Code và đăng nhập bằng tài khoản Pro.'));
+      checks.push(result('claude', 'fail', `Không chạy được "${cfg.claudeBin}"`, 'Hãy cài Claude Code và đăng nhập bằng tài khoản claude.ai của bạn.'));
     }
 
     if (found && cfg.claudeArgsPrefix.length === 0) {
       try {
         const status = JSON.parse(await run(cfg.claudeBin, ['auth', 'status']));
         if (!status.loggedIn) {
-          checks.push(result('auth', 'fail', 'Claude Code chưa đăng nhập', 'Chạy "claude" một lần và đăng nhập bằng tài khoản Pro.'));
+          checks.push(result('auth', 'fail', 'Claude Code chưa đăng nhập', 'Chạy "claude" một lần và đăng nhập bằng tài khoản claude.ai của bạn.'));
         } else if (status.authMethod !== 'claude.ai') {
-          checks.push(result('auth', 'fail', `Đang đăng nhập kiểu "${status.authMethod}", không phải tài khoản claude.ai`, 'Công ty chỉ chạy bằng gói Pro, không dùng API.'));
+          checks.push(result('auth', 'fail', `Đang đăng nhập kiểu "${status.authMethod}", không phải tài khoản claude.ai`, 'Công ty chạy bằng gói đăng ký claude.ai, không dùng API.'));
         } else {
           const plan = status.subscriptionType ?? 'không rõ';
-          checks.push(
-            plan === 'pro'
-              ? result('auth', 'ok', `Đăng nhập bằng tài khoản claude.ai (gói ${plan})`)
-              : result('auth', 'warn', `Đăng nhập bằng tài khoản claude.ai, gói "${plan}" (không phải Pro)`),
-          );
+          checks.push(result('auth', 'ok', `Đăng nhập bằng tài khoản claude.ai (gói ${plan})`));
         }
       } catch {
         checks.push(result('auth', 'warn', 'Không đọc được trạng thái đăng nhập', 'Phiên bản Claude Code có thể không hỗ trợ "claude auth status".'));

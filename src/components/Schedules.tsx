@@ -113,7 +113,7 @@ export default function Schedules({ signature, onOpenRun }: Props) {
         <form className="card form" onSubmit={create}>
           <h2>Đặt lịch cho một việc lặp lại</h2>
           <p className="muted">
-            Lịch tạo ra luôn <strong>tắt</strong>; bạn bật tay. Khi bật, đến giờ công ty tự giao việc cho team và việc đó tốn hạn mức Pro dù bạn không có mặt.
+            Lịch tạo ra luôn <strong>tắt</strong>; bạn bật tay. Khi bật, đến giờ công ty tự giao việc cho team và việc đó tốn hạn mức dù bạn không có mặt.
             Để không đốt hạn mức: mỗi lịch chỉ có một lần chạy đang mở, bị bỏ qua khi công ty đang tạm dừng, có trần số lần mỗi ngày, và lỡ giờ quá 3 tiếng thì bỏ lượt.
           </p>
           <label>

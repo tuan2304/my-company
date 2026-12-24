@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { sanitizedEnv } from '../guard.mjs';
 
 /**
- * Engine "agy": Antigravity CLI (gói Google AI Pro/Ultra). Những điều dưới đây đều đã thử thật trên agy 1.5.3 (xem tài liệu dự án),
+ * Engine "agy": Antigravity CLI (tài khoản Google của người dùng, gói nào cũng được). Những điều dưới đây đều đã thử thật trên agy 1.5.3 (xem tài liệu dự án),
  * không phải đoán:
  * - Luồng `--output-format stream-json` có ba loại sự kiện {event:'init'|'step_update'|'result'}; parseLine đổi chúng về dạng Claude.
  * - Không có --max-turns, --tools, --append-system-prompt-file, --mcp-config: runner tự dừng theo số lượt; hook chặn thay cho --tools;
@@ -398,7 +398,7 @@ export const agyEngine = {
       const version = await run(bin, [...prefix, '--version']);
       checks.push(result('agy', 'ok', `Antigravity CLI ${version}`));
     } catch {
-      checks.push(result('agy', 'fail', `Không chạy được "${bin}"`, 'Hãy cài Antigravity CLI và đăng nhập bằng tài khoản Google có gói AI Pro hoặc Ultra.'));
+      checks.push(result('agy', 'fail', `Không chạy được "${bin}"`, 'Hãy cài Antigravity CLI và đăng nhập bằng tài khoản Google của bạn.'));
       return checks;
     }
     try {

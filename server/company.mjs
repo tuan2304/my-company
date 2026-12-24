@@ -25,6 +25,7 @@ function carryState(from, to) {
 
 /** Dự án chưa dùng được thì công ty vẫn mở, để người dùng chọn thư mục trên giao diện. */
 async function withProblem(cfg) {
+  if (cfg.noProject) return { ...cfg, projectProblem: 'Chưa mở dự án nào.' };
   try {
     await checkRepo(cfg.projectRoot);
     return cfg;
@@ -57,11 +58,11 @@ export async function runCompany({ cfg: first, dev = false, withUi = true, overr
     await app.close();
     try {
       const next = await withProblem(loadConfig({ projectRoot: old.explicitRoot, projectId: id, overrides: { ...overrides, ...ports } }));
-      if (next.projectProblem) throw new Error(next.projectProblem);
+      if (next.projectProblem && !next.noProject) throw new Error(next.projectProblem);
       carryState(old, next);
       app = await start(next);
       cfg = next;
-      setCurrentProject(cfg.sharedLocalDir, id);
+      if (!next.noProject) setCurrentProject(cfg.sharedLocalDir, id);
       onSwitched(cfg);
     } catch (err) {
       log(`Không chuyển được dự án: ${err.message}`);

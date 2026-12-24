@@ -196,7 +196,7 @@ export interface OfficeLayout {
   zones: Zone[];
   /** Mọi phòng và khu chức năng (không gồm khu team). */
   rooms: RoomBox[];
-  /** Khu nghỉ: cả công ty ra đây khi hết hạn mức Pro. */
+  /** Khu nghỉ: cả công ty ra đây khi hết hạn mức. */
   lounge: { x: number; z: number; w: number; d: number };
   /** Điểm tờ giấy bay tới khi vào tủ hồ sơ. */
   cabinet: { x: number; z: number };

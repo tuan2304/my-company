@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { api } from '@/lib/api';
-import { TIER_LABEL, linkedEngines } from '@/lib/engines';
+import { TIER_LABEL, canLead, linkedEngines } from '@/lib/engines';
 import { formatClock, formatCountdown } from '@/lib/format';
 import type { EngineInfo } from '@/lib/types';
 
@@ -16,8 +16,9 @@ interface Props {
 }
 
 const INSTALL_HINT: Record<string, string> = {
-  claude: 'Cài Claude Code rồi chạy "claude" một lần để đăng nhập bằng tài khoản Claude (gói Pro).',
-  agy: 'Cài Antigravity CLI rồi chạy "agy" một lần để đăng nhập bằng tài khoản Google có gói AI Pro hoặc Ultra.',
+  claude: 'Cài Claude Code rồi chạy "claude" một lần để đăng nhập bằng tài khoản Claude của bạn.',
+  agy: 'Cài Antigravity CLI rồi chạy "agy" một lần để đăng nhập bằng tài khoản Google của bạn.',
+  codex: 'Mở cửa sổ lệnh, chạy "npm install -g @openai/codex", rồi chạy "codex" một lần và đăng nhập bằng tài khoản ChatGPT của bạn.',
 };
 
 function errorText(err: unknown): string {
@@ -111,10 +112,10 @@ export default function EnginesPanel({ engines, now, onChange, onRecheck }: Prop
           </>
         )}
 
-        {!engine.capabilities.mcp && (
+        {!canLead(engine) && (
           <p className="muted">
-            AI này chưa có công cụ hỏi người khác của công ty, nên nhân viên làm bằng nó không hỏi được Trưởng nhóm hay đồng nghiệp, và các lượt của Trưởng nhóm, Giám đốc luôn dùng AI khác.
-            {!engine.capabilities.triage && ' Nó cũng không tự đánh giá độ khó (để tiết kiệm hạn mức): việc chạy ở mức Bình thường.'}
+            AI này làm việc của nhân viên. Trưởng nhóm và Giám đốc luôn dùng AI khác (hiện là Claude).
+            {!engine.capabilities.mcp && ' Nhân viên làm bằng nó cũng chưa hỏi được Trưởng nhóm hay đồng nghiệp.'}
           </p>
         )}
 
@@ -139,7 +140,7 @@ export default function EnginesPanel({ engines, now, onChange, onRecheck }: Prop
     <div className="engines">
       <p className="muted">
         Công ty chạy bằng các AI bạn đã liên kết, qua gói đăng ký của chính bạn (không dùng khóa API). AI đứng đầu được dùng trước; khi nó hết hạn mức, việc tự chuyển sang AI kế tiếp còn hạn mức,
-        và cả công ty chỉ nghỉ khi mọi AI đã liên kết đều hết. Model của từng AI hiện trong thẻ nhân viên ở văn phòng và trong form giao việc.
+        và cả công ty chỉ nghỉ khi mọi AI đã liên kết đều hết. Hạn mức và model nhiều hay ít tùy gói bạn mua ở từng hãng; công ty tự dùng những gì gói đó có. Model của từng AI hiện trong thẻ nhân viên ở văn phòng và trong form giao việc.
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <h3>Đã liên kết ({linked.length})</h3>

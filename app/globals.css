@@ -589,6 +589,7 @@ input[type='checkbox'] { width: 17px; height: 17px; accent-color: var(--blue); p
 .project-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .project-text strong { font-weight: 620; }
 .project-text span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; font-size: 13.5px; }
 .project-now { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 600; color: var(--ok); white-space: nowrap; }
 .pick { display: grid; grid-template-columns: 190px minmax(0, 1fr); height: 100%; }
 .pick-places { overflow: auto; padding: 10px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 1px; }

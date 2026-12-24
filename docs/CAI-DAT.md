@@ -80,7 +80,7 @@ Mọi dòng phải ở mức `OK`. Nếu có `LỖI` hoặc `CHÚ Ý`:
 | Dòng báo | Cách xử lý |
 |---|---|
 | `Không chạy được "claude"` | Cài Claude Code, mở lại cửa sổ lệnh để PATH cập nhật. Cài ở chỗ lạ thì thêm vào PATH |
-| `Claude Code chưa đăng nhập` / `không phải tài khoản claude.ai` | Chạy `claude`, đăng nhập bằng tài khoản Pro (không dùng khóa API) |
+| `Claude Code chưa đăng nhập` / `không phải tài khoản claude.ai` | Chạy `claude`, đăng nhập bằng tài khoản claude.ai (không dùng khóa API) |
 | `Không tìm thấy lệnh "node" trong PATH` | Cài lại Node.js và bật tùy chọn thêm vào PATH |
 | `Dự án chưa sẵn sàng` | Thư mục dự án chưa là git repo hoặc chưa có commit |
 | `Hồ sơ dự án chưa khai lệnh nào được phép` | Mở hồ sơ dự án, điền `allowed_commands` |
@@ -192,7 +192,7 @@ Skill được tải vào khu cách ly, **hãy tự đọc `SKILL.md` và mọi 
 | Nhân viên báo không chạy được lệnh | `allowed_commands` thiếu lệnh đó |
 | Nhân viên không sửa được file | File nằm ngoài `folders` của team đó, hoặc là `.env`/`.git` |
 | **Đưa vào dự án** bị từ chối | Thư mục dự án còn file sửa chưa commit: commit hoặc `git stash` rồi bấm lại |
-| Cả công ty đứng yên, có bảng đếm ngược | Hết hạn mức gói Pro; tự làm tiếp khi hạn mức hồi |
+| Cả công ty đứng yên, có bảng đếm ngược | Hết hạn mức của mọi AI đã liên kết; tự làm tiếp khi hạn mức hồi |
 | Việc báo "Lỗi" | Mở việc đó, khối **Việc bị lỗi** nói rõ vì sao và cho chọn cách cứu |
 | Điện thoại không vào được | Tailscale đang trỏ vào cổng chính thay vì cổng từ xa, hoặc chưa đặt PIN, hoặc dùng `http` thay vì `https` |
 
@@ -201,7 +201,7 @@ Skill được tải vào khu cách ly, **hãy tự đọc `SKILL.md` và mọi 
 Dùng `npm run push` thay cho `git push`. Sau khi push xong, Team Báo cáo (`teams/report/`, chạy qua `scripts/push-report.mjs`) ghi một file Markdown mô tả những gì vừa push vào `reports/<tên-dự-án>/<năm-tháng>/<việc-đã-làm>.md`, commit file đó rồi push thêm một lần. Mỗi lần push một file; tên file lấy từ tiêu đề việc đã làm. Tên dự án mặc định là tên thư mục của kho vừa push (chuẩn hóa: chữ thường, không dấu, nối gạch ngang); muốn đặt tên khác thì thêm `--project-name "Tên dự án"`, ví dụ `npm run push -- --project-name web96photobooth`.
 
 - Team Báo cáo cũng có mặt trong văn phòng (Trưởng nhóm Thảo, người viết Mai) và nhận việc từ Giám đốc như các team khác: khai `report: [reports]` trong `local/project.md` để Mai được phép ghi vào thư mục `reports/`. Chỉ dẫn viết báo cáo nằm ở `teams/report/reporter.md`, dùng chung cho cả lệnh `npm run push`.
-- Tóm tắt do Mai (Claude haiku) viết bằng đăng nhập gói Pro (không dùng API). Không gọi được Claude thì báo cáo vẫn được ghi, chỉ có phần dữ kiện lấy từ git. Thêm `--no-ai` để chủ động bỏ phần tóm tắt.
+- Tóm tắt do Mai (Claude haiku) viết bằng tài khoản đã đăng nhập (không dùng API). Không gọi được Claude thì báo cáo vẫn được ghi, chỉ có phần dữ kiện lấy từ git. Thêm `--no-ai` để chủ động bỏ phần tóm tắt.
 - Mọi tham số khác được chuyển cho `git push`, ví dụ `npm run push -- origin master`.
 - Lần push chỉ chứa thư mục `reports/` không tạo báo cáo mới, nên không lặp vô hạn.
 - Git không có hook "sau khi push", nên `git push` trần sẽ không tạo báo cáo. Viết bù cho một khoảng commit: `node scripts/push-report.mjs --range <từ>..<đến>`.

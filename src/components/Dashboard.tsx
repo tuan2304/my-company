@@ -290,16 +290,14 @@ export default function Dashboard() {
     return () => clearTimeout(timer);
   }, [loadProjects]);
 
-  const openProject = useCallback(async (project: ProjectEntry) => {
-    setProjectError(null);
+  /** Chờ máy chủ mở lại ở dự án `id` rồi tải lại trang ("none": đã bỏ hết dự án). */
+  const switchTo = useCallback(async (id: string, name: string) => {
     try {
-      const { opening } = await api<{ opening: boolean }>(`/api/projects/${project.id}/open`, { method: 'POST' });
-      if (!opening) return;
-      setSwitchingTo(project.name);
+      setSwitchingTo(name);
       for (let i = 0; i < 120; i += 1) {
         await new Promise((resolve) => setTimeout(resolve, 500));
         const state = await api<AppState>('/api/state').catch(() => null);
-        if (state?.project.id === project.id && !state.project.problem) return window.location.reload();
+        if (state?.project.id === id && (id === 'none' || !state.project.problem)) return window.location.reload();
         if (state?.notice) throw new Error(state.notice);
       }
       throw new Error('Công ty chưa mở lại được. Xem cửa sổ dòng lệnh đang chạy công ty để biết lý do.');
@@ -309,6 +307,17 @@ export default function Dashboard() {
       openWindow('projects');
     }
   }, [openWindow]);
+
+  const openProject = useCallback(async (project: ProjectEntry) => {
+    setProjectError(null);
+    try {
+      const { opening } = await api<{ opening: boolean }>(`/api/projects/${project.id}/open`, { method: 'POST' });
+      if (opening) await switchTo(project.id, project.name);
+    } catch (err) {
+      setProjectError(errorText(err));
+      openWindow('projects');
+    }
+  }, [openWindow, switchTo]);
 
   // Chưa có dự án dùng được: mở sẵn cửa sổ Dự án để chọn thư mục.
   const noProject = Boolean(app?.project.problem);
@@ -780,7 +789,7 @@ export default function Dashboard() {
 
       {isOpen('projects') && (
         <Window {...windowProps('projects')} flush>
-          <ProjectsPanel projects={projects} canAdd={canAdd} picking={picking} onPicking={setPicking} error={projectError} onReload={() => void loadProjects()} onOpen={(p) => void openProject(p)} />
+          <ProjectsPanel projects={projects} canAdd={canAdd} picking={picking} onPicking={setPicking} error={projectError} onReload={() => void loadProjects()} onOpen={(p) => void openProject(p)} onSwitch={(id) => void switchTo(id, projects?.find((p) => p.id === id)?.name ?? 'Danh sách dự án')} />
         </Window>
       )}
 

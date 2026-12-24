@@ -14,10 +14,13 @@ export function modelOn(engine: EngineInfo, tier: string | null | undefined): st
   return engine.tiers[name] ?? name ?? '?';
 }
 
+/** AI này làm được vai Trưởng nhóm/Giám đốc không. */
+export const canLead = (engine: EngineInfo): boolean => engine.capabilities.lead ?? engine.capabilities.mcp;
+
 /** Chỉ các engine làm được vai Trưởng nhóm/Giám đốc (cần công cụ MCP của công ty). */
 export function engineLines(engines: EngineInfo[], tier: string | null | undefined, { lead = false }: { lead?: boolean } = {}): { id: string; label: string; model: string }[] {
   return linkedEngines(engines)
-    .filter((e) => !lead || e.capabilities.mcp)
+    .filter((e) => !lead || canLead(e))
     .map((e) => ({ id: e.id, label: e.label, model: modelOn(e, tier) }));
 }
 

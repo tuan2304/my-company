@@ -9,8 +9,8 @@ import { makeProject, removeDir, testConfig, tmpDir } from './helpers.mjs';
 test('getEngine: mặc định là claude, tên lạ thì báo lỗi nêu rõ các engine hiện có', () => {
   assert.equal(getEngine({}), claudeEngine);
   assert.equal(getEngine({ engine: 'claude' }), claudeEngine);
-  assert.throws(() => getEngine({ engine: 'nope' }), /Engine "nope" không tồn tại.*claude, agy/);
-  assert.deepEqual(listEngines().map((e) => e.id), ['claude', 'agy']);
+  assert.throws(() => getEngine({ engine: 'nope' }), /Engine "nope" không tồn tại.*claude, agy, codex/);
+  assert.deepEqual(listEngines().map((e) => e.id), ['claude', 'agy', 'codex']);
 });
 
 test('loadConfig đọc COMPANY_ENGINE, mặc định claude', () => {

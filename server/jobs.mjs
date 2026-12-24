@@ -768,7 +768,7 @@ export class Jobs {
       lines.push(`- #${t.id} ${t.member}: ${t.title} — ${state}${t.revisions ? `, bị trả ${t.revisions} lần` : ''}, ${files.length} file, ${t.turns} lượt, model ${t.model}`);
     }
     const sum = (key) => tasks.reduce((n, t) => n + (t[key] ?? 0), 0);
-    lines.push('', `Tổng cộng ${tasks.length} lượt chạy (gồm kế hoạch và duyệt bài): token ra ${sum('output_tokens')}, token cache ${sum('cache_read_tokens') + sum('cache_creation_tokens')}, ước tính giá API $${sum('est_cost_usd').toFixed(3)} (bạn dùng gói Pro nên không bị tính khoản này).`);
+    lines.push('', `Tổng cộng ${tasks.length} lượt chạy (gồm kế hoạch và duyệt bài): token ra ${sum('output_tokens')}, token cache ${sum('cache_read_tokens') + sum('cache_creation_tokens')}, ước tính giá API $${sum('est_cost_usd').toFixed(3)} (bạn dùng gói đăng ký nên không bị tính khoản này).`);
     return lines.join('\n');
   }
 

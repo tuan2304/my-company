@@ -156,10 +156,10 @@ test('Markdown có đủ các mục và ghi chú giá API không phải tiền b
   finishedTask(store, { team: 'backend', member: 'An' });
   const md = reportToMarkdown(weeklyReport(store, { week: '2026-W45', teamNames: { backend: 'Team Backend' } }));
   assert.match(md, /^# Báo cáo tuần 2026-W45/);
-  for (const heading of ['## Tổng quan', '## Hạn mức Pro', '## Theo team', '## Ai làm nhiều nhất']) assert.ok(md.includes(heading), heading);
+  for (const heading of ['## Tổng quan', '## Hạn mức đã dùng', '## Theo team', '## Ai làm nhiều nhất']) assert.ok(md.includes(heading), heading);
   assert.match(md, /\| Team Backend \| 2 \|/);
   assert.match(md, /\| 1 \| An \| Team Backend \| 2 \|/);
-  assert.match(md, /bạn dùng gói Pro nên không bị tính/);
+  assert.match(md, /bạn dùng gói đăng ký nên không bị tính/);
 });
 
 test('cơ sở dữ liệu cũ (chưa có bảng hạn mức, lịch) nâng cấp được và báo cáo chạy', () => {

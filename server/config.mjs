@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFrontmatterFile } from './frontmatter.mjs';
-import { MAIN, projectDirs, readRegistry } from './projects.mjs';
+import { MAIN, NONE, projectDirs, readRegistry } from './projects.mjs';
 
 export const TOOL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -85,6 +85,8 @@ export function loadConfig({ projectRoot, projectId, overrides = {} } = {}) {
   const registry = readRegistry(localDir);
   const wanted = projectId ?? (main.source === 'flag' || main.source === 'env' ? MAIN : registry.current);
   const entry = registry.projects.find((p) => p.id === wanted);
+  // Dự án chính đã bị bỏ khỏi danh sách mà chưa mở dự án nào khác: công ty vẫn mở, chờ chọn thư mục.
+  const none = !entry && (wanted === NONE || registry.hideMain) && main.source !== 'flag' && main.source !== 'env';
   const picked = entry ? { root: path.resolve(entry.root), source: 'picked' } : main;
   const root = picked.root;
   const projectName = path.basename(root);
@@ -97,7 +99,8 @@ export function loadConfig({ projectRoot, projectId, overrides = {} } = {}) {
     projectName,
     // Dự án đang mở, và dự án khai theo cách cũ (id "main"). Thư mục "shared" dùng chung cho mọi dự án: PIN, thiết bị nhận
     // thông báo, team và mẫu riêng của bạn. localDir/dataDir bên dưới là của riêng dự án đang mở.
-    projectId: entry?.id ?? MAIN,
+    projectId: entry?.id ?? (none ? NONE : MAIN),
+    noProject: none,
     mainRoot: main.root,
     mainRootSource: main.source,
     explicitRoot: projectRoot,
@@ -128,7 +131,7 @@ export function loadConfig({ projectRoot, projectId, overrides = {} } = {}) {
     autoRetryDelayMs: 30_000,
     // Tự chuyển việc lỗi (đã tự cứu hết cách) và xung đột gộp nhánh cho Team Kỹ thuật. Chủ bật/tắt được trên giao diện (lưu trong state).
     techAuto: process.env.COMPANY_TECH_AUTO !== '0',
-    // Engine chạy nhân viên (server/engines): "claude" hoặc "agy" (Antigravity).
+    // Engine chạy nhân viên (server/engines): "claude", "agy" (Antigravity) hoặc "codex" (ChatGPT).
     engine: process.env.COMPANY_ENGINE || 'claude',
     claudeBin: process.env.COMPANY_CLAUDE_BIN || 'claude',
     // Dùng khi kiểm thử: chạy "node fake-claude.mjs" thay cho claude thật.
@@ -136,10 +139,12 @@ export function loadConfig({ projectRoot, projectId, overrides = {} } = {}) {
     agyBin: process.env.COMPANY_AGY_BIN || 'agy',
     // Dùng khi kiểm thử: chạy "node fake-agy.mjs" thay cho agy thật.
     agyArgsPrefix: [],
+    codexBin: process.env.COMPANY_CODEX_BIN || 'codex',
+    codexArgsPrefix: [],
     ...overrides,
     dataDir,
     localDir,
-    ...(entry ? projectDirs({ localDir, dataDir }, entry.id) : {}),
+    ...(entry || none ? projectDirs({ localDir, dataDir }, entry?.id ?? NONE) : {}),
   };
   // Các engine đã liên kết, theo thứ tự ưu tiên: hết hạn mức engine này thì chuyển sang engine kế (COMPANY_ENGINES="claude,agy").
   // Đặt riêng engine (ghi đè hoặc COMPANY_ENGINE) mà không đặt danh sách thì danh sách chỉ có engine đó.

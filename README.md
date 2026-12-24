@@ -19,7 +19,7 @@ Dùng Claude Code cho việc lớn, bạn phải ngồi canh từng phiên, tự
 - **Gửi link để làm theo.** Dán link một trang web bạn thích, công ty tự mở xem rồi đưa cho cả team.
 - **Tự bấm thử như khách.** Nhân viên mở trang của dự án, bấm nút, nhập chữ, chụp ảnh ở cỡ máy tính và điện thoại.
 - **Đúng người đúng model.** Việc dễ dùng Haiku, bình thường dùng Sonnet, khó dùng Opus, tự chấm ở từng bước.
-- **Dùng gói Claude Pro, không cần khóa API.** Hết hạn mức thì cả công ty nghỉ, hồi lại thì tự làm tiếp.
+- **Dùng gói AI bạn đang có, không cần khóa API.** Claude là chính; liên kết thêm Codex (ChatGPT) hoặc Antigravity (Google) thì hết hạn mức bên này tự chuyển sang bên kia. Gói nào cũng được, công ty dùng đúng phần gói đó cho phép.
 
 ![Văn phòng đang làm việc](docs/images/van-phong-chay.gif)
 
@@ -41,7 +41,7 @@ Ngoài ra còn bảng kanban, tải của từng team, việc định kỳ, báo
 
 ## Cài đặt
 
-**Cần có:** [Node.js](https://nodejs.org) 22.13 trở lên, [git](https://git-scm.com), và Claude Code đã đăng nhập bằng tài khoản **claude.ai gói Pro** (gõ `claude` một lần để đăng nhập).
+**Cần có:** [Node.js](https://nodejs.org) 22.13 trở lên, [git](https://git-scm.com), và Claude Code đã đăng nhập bằng tài khoản **claude.ai** (gõ `claude` một lần để đăng nhập).
 
 ```bash
 git clone https://github.com/tuan2304/my-comany.git my-company
@@ -58,6 +58,14 @@ Lần mở đầu tiên mất khoảng một phút để dựng giao diện. Sau
 1. Bấm **Thêm thư mục** ở thanh bên và chọn thư mục dự án của bạn. Chưa có git thì công ty tạo giúp (có hỏi trước).
 2. Khai lệnh nhân viên được chạy, ví dụ `npm test`, trong hồ sơ dự án. **Chưa khai thì họ không chạy được lệnh nào, kể cả test.** Có sẵn câu lệnh mẫu để nhờ AI điền giúp: [Hồ sơ dự án](docs/CAI-DAT.md#hồ-sơ-dự-án).
 3. Thử một việc nhỏ: *"Chạy thử toàn bộ test rồi báo lại cái nào hỏng, không sửa code"*.
+
+### Liên kết thêm ChatGPT (Codex)
+
+1. Mở cửa sổ lệnh, chạy `npm install -g @openai/codex`.
+2. Gõ `codex` và chọn đăng nhập bằng tài khoản ChatGPT.
+3. Trong My Company, mở **Liên kết AI**, bấm **Kiểm tra lại các AI trên máy này**, rồi **Liên kết** ở thẻ Codex.
+
+Codex làm việc của nhân viên; Giám đốc và Trưởng nhóm vẫn dùng Claude. Muốn Codex được dùng trước thì bấm **Ưu tiên cao hơn**.
 
 Có gì trục trặc, chạy `npm run doctor`: nó soát từng thứ và nói cách sửa.
 

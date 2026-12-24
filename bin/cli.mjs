@@ -19,7 +19,7 @@ import { checkRepo } from '../server/worktree.mjs';
 
 const execFileAsync = promisify(execFile);
 
-const HELP = `my-company: công ty ảo chạy bằng Claude Code (gói Pro)
+const HELP = `my-company: công ty ảo chạy bằng AI bạn đã đăng ký (Claude, Codex, Antigravity)
 
 Cách dùng:
   my-company init     [--project <thư mục>]   Chuẩn bị dự án: ẩn công cụ khỏi git, tạo hồ sơ nháp

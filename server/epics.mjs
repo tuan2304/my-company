@@ -584,7 +584,7 @@ export class Epics {
     }
     const tasks = [...jobs.flatMap((j) => this.store.jobTasks(j.id)), ...this.store.epicTasks(epic.id)];
     const sum = (key) => tasks.reduce((n, t) => n + (t[key] ?? 0), 0);
-    lines.push('', `Tổng cộng ${tasks.length} lượt chạy: token ra ${sum('output_tokens')}, token cache ${sum('cache_read_tokens') + sum('cache_creation_tokens')}, ước tính giá API $${sum('est_cost_usd').toFixed(3)} (bạn dùng gói Pro nên không bị tính khoản này).`);
+    lines.push('', `Tổng cộng ${tasks.length} lượt chạy: token ra ${sum('output_tokens')}, token cache ${sum('cache_read_tokens') + sum('cache_creation_tokens')}, ước tính giá API $${sum('est_cost_usd').toFixed(3)} (bạn dùng gói đăng ký nên không bị tính khoản này).`);
     return lines.join('\n');
   }
 

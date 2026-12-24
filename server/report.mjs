@@ -175,9 +175,9 @@ export function reportToMarkdown(report) {
     `- Việc làm của nhân viên đã xong: **${t.work_done}**${delta(t.work_done, report.previous.work_done)}; lỗi ${t.work_failed}, bị dừng ${t.work_stopped}, số lần bị trả bài ${t.revisions}.`,
     `- Việc lớn kết thúc: ${report.jobs.finished}${statusText(report.jobs.by_status)}; yêu cầu kết thúc: ${report.epics.finished}${statusText(report.epics.by_status)}.`,
     `- Thời gian chạy của các tiến trình: ${hours(t.duration_ms)} giờ, ${fmt(t.turns)} lượt, ${fmt(t.output_tokens)} token ra, ${fmt(t.cache_tokens)} token cache.`,
-    `- Ước tính giá API tương đương: $${t.est_cost_usd.toFixed(2)} (bạn dùng gói Pro nên không bị tính khoản này; chỉ để so sánh giữa các team).`,
+    `- Ước tính giá API tương đương: $${t.est_cost_usd.toFixed(2)} (bạn dùng gói đăng ký nên không bị tính khoản này; chỉ để so sánh giữa các team).`,
     '',
-    '## Hạn mức Pro',
+    '## Hạn mức đã dùng',
   ];
   const q = report.quota;
   if (q.samples === 0) lines.push('- Chưa có dữ liệu hạn mức trong tuần này (bảng ghi hạn mức chỉ bắt đầu từ khi có chức năng báo cáo).');

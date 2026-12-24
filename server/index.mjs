@@ -314,8 +314,14 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
           if (!project) throw new UserError('Dự án này không còn trong danh sách.');
           if (action === 'remove') {
             local();
-            removeProject(cfg, id);
-            return sendJson(res, 200, { projects: listProjects(cfg) });
+            if (project.current && !cfg.projectProblem) {
+              if (!onOpenProject) throw new UserError('Bản đang chạy không chuyển dự án được.');
+              if (runner.running.size > 0) throw new UserError(`${runner.running.size} nhân viên đang làm dở ở dự án này. Đợi họ xong (hoặc bấm Dừng hết) rồi hãy bỏ.`);
+            }
+            const next = removeProject(cfg, id);
+            // Bỏ dự án đang mở: chuyển sang dự án còn lại, hoặc về trạng thái chưa có dự án.
+            if (next && onOpenProject) res.once('finish', () => setTimeout(() => onOpenProject(next), 30));
+            return sendJson(res, 200, { projects: listProjects(cfg), opening: next });
           }
           if (project.current && !cfg.projectProblem) return sendJson(res, 200, { opening: false });
           if (!onOpenProject) throw new UserError('Bản đang chạy không chuyển dự án được.');

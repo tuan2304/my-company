@@ -181,6 +181,9 @@ function requiredSkillLines(required) {
   return lines;
 }
 
+/** Engine chạy được vai Trưởng nhóm/Giám đốc không (mặc định: có công cụ MCP là được). */
+const canLead = (engine) => engine.capabilities.lead ?? engine.capabilities.mcp;
+
 export function guardEnv({ root, allow, mode, links = [], commands = [], reads = [] }) {
   return {
     COMPANY_GUARD_ROOT: root,
@@ -626,9 +629,9 @@ export class Runner extends EventEmitter {
     this.schedule();
   }
 
-  /** Engine này có làm được loại lượt này không? Lượt của Trưởng nhóm/Giám đốc cần công cụ MCP của công ty. */
+  /** Engine này có làm được loại lượt này không? Lượt của Trưởng nhóm/Giám đốc cần công cụ MCP của công ty (và engine đã mở vai đó). */
   engineCanRun(engine, task) {
-    return task.kind === 'work' || task.kind === 'mergefix' || task.kind === 'answer' || engine.capabilities.mcp;
+    return task.kind === 'work' || task.kind === 'mergefix' || task.kind === 'answer' || canLead(engine);
   }
 
   blockedUntil(id, now = Date.now()) {
@@ -843,20 +846,22 @@ export class Runner extends EventEmitter {
     // Kỹ thuật viên không hỏi ai (không thuộc team của việc, không liên quan giao việc): tự quyết và ghi giả định.
     const canAsk = Boolean(this.apiUrl) && state.engine.capabilities.mcp && !isTechnicalTeam(team);
     let mcpConfigFile = null;
+    let mcp = null;
     const askTools = canAsk ? this.toolsFor('work').map((t) => t.name) : [];
     if (canAsk) {
       const token = crypto.randomBytes(24).toString('hex');
       state.token = token;
       this.agentRuns.set(token, task.id);
       mcpConfigFile = path.join(runDir, 'mcp.json');
+      mcp = { command: process.execPath, args: [path.join(this.cfg.toolDir, 'server', 'mcp-bridge.mjs')], url: this.apiUrl, token };
       fs.writeFileSync(
         mcpConfigFile,
         JSON.stringify({
           mcpServers: {
             company: {
-              command: process.execPath,
-              args: [path.join(this.cfg.toolDir, 'server', 'mcp-bridge.mjs')],
-              env: { COMPANY_API_URL: this.apiUrl, COMPANY_RUN_TOKEN: token },
+              command: mcp.command,
+              args: mcp.args,
+              env: { COMPANY_API_URL: mcp.url, COMPANY_RUN_TOKEN: mcp.token },
             },
           },
         }, null, 2),
@@ -905,6 +910,7 @@ export class Runner extends EventEmitter {
     const args = state.engine.taskArgs({
       task, role: runRole, project, systemFile, pluginDir: pack.dir, resume, settingsFile, mcpConfigFile, mcpTools: askTools, addDirs,
     });
+    await state.engine.ready?.(this.cfg);
     const feedback = task.review_feedback?.trim();
     let prompt;
     if (feedback && resume) {
@@ -980,14 +986,15 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     // Engine không có cờ dòng lệnh cho hook chặn file, skill, lời nhắc hệ thống... thì tự đặt chúng vào thư mục làm việc (prepare).
     const commands = role.tools.includes('Bash') ? project?.allowedCommands ?? [] : [];
     const prepared = state.engine.prepare?.({
-      cwd: task.worktree, runDir, readonly: false, guardMode, root: task.worktree, allow, links, prompt, commands,
+      cwd: task.worktree, runDir, readonly: false, guardMode, root: task.worktree, allow, links, prompt, commands, task, resume, mcp,
       systemText: fs.readFileSync(systemFile, 'utf8'), skillsDir: pack.dir,
     });
     this.track(task, state, {
       cwd: prepared?.cwd ?? task.worktree,
       args: [...args, ...(prepared?.args ?? [])],
-      prompt: prepared ? '' : prompt,
-      env: { ...state.engine.env(), ...guardEnv({ root: task.worktree, allow, mode: guardMode, links, commands }), ...(gated ? { COMPANY_SKILL_GATE: JSON.stringify({ dir: gateDir, start: required.start, finish: required.finish, min: required.min, pool: required.pool }) } : {}) },
+      prompt: prepared ? prepared.prompt ?? '' : prompt,
+      env: { ...state.engine.env(), ...guardEnv({ root: task.worktree, allow, mode: guardMode, links, commands }), ...prepared?.env, ...(gated ? { COMPANY_SKILL_GATE: JSON.stringify({ dir: gateDir, start: required.start, finish: required.finish, min: required.min, pool: required.pool }) } : {}) },
+      prepared,
       timeoutMinutes: runRole.timeout_minutes,
       maxTurns: state.engine.capabilities.maxTurns ? null : runRole.max_turns,
     });
@@ -1052,7 +1059,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     const epic = director ? this.store.getEpic(task.epic_id) : null;
     const job = director ? null : this.store.getJob(task.job_id);
     if (director ? !epic : !job) return this.fail(task.id, 'Không tìm thấy việc lớn hoặc yêu cầu của lượt này.');
-    if (!state.engine.capabilities.mcp) {
+    if (!canLead(state.engine)) {
       return this.fail(task.id, `Engine ${state.engine.id} chưa chạy được lượt của Trưởng nhóm hoặc Giám đốc (cần công cụ MCP của công ty). Dùng engine claude cho lượt này.`, 'engine_unsupported');
     }
     if (!this.apiUrl) return this.fail(task.id, 'Máy chủ chưa sẵn sàng nhận công cụ của Trưởng nhóm (thiếu địa chỉ API).');
@@ -1170,17 +1177,19 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     const args = state.engine.answerArgs({
       model: task.model, effort: task.effort, maxTurns: ANSWER_MAX_TURNS, systemFile, settingsFile, session: resume ? task.session_id : null,
     });
+    await state.engine.ready?.(this.cfg);
     if (this.abortIfStopped(task.id, state)) return undefined;
     this.log(task.id, 'system', resume ? 'Làm tiếp phiên trước (--resume).' : 'Bắt đầu trả lời câu hỏi.');
     const prompt = resume ? 'Hãy tiếp tục và trả lời câu hỏi theo đúng yêu cầu ban đầu.' : task.prompt;
     const prepared = state.engine.prepare?.({
-      cwd, runDir, readonly: true, root: cwd, allow: [], prompt, systemText: fs.readFileSync(systemFile, 'utf8'),
+      cwd, runDir, readonly: true, root: cwd, allow: [], prompt, systemText: fs.readFileSync(systemFile, 'utf8'), task, resume,
     });
     this.track(task, state, {
       cwd: prepared?.cwd ?? cwd,
       args: [...args, ...(prepared?.args ?? [])],
-      prompt: prepared ? '' : prompt,
-      env: { ...state.engine.env(), ...guardEnv({ root: cwd, allow: [], mode: 'readonly' }) },
+      prompt: prepared ? prepared.prompt ?? '' : prompt,
+      env: { ...state.engine.env(), ...guardEnv({ root: cwd, allow: [], mode: 'readonly' }), ...prepared?.env },
+      prepared,
       timeoutMinutes: this.cfg.answerTimeoutMinutes ?? 5,
       maxTurns: state.engine.capabilities.maxTurns ? null : ANSWER_MAX_TURNS,
     });
@@ -1188,7 +1197,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
   }
 
   /** Chạy tiến trình `claude`, đọc luồng sự kiện và gọi finalize khi nó kết thúc. */
-  track(task, state, { cwd, args, prompt, env, timeoutMinutes, maxTurns = null }) {
+  track(task, state, { cwd, args, prompt, env, timeoutMinutes, maxTurns = null, prepared = null }) {
     const { bin, prefix } = state.engine.command(this.cfg);
     const child = spawn(bin, [...prefix, ...args], {
       cwd,
@@ -1198,6 +1207,8 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       detached: process.platform !== 'win32',
     });
     state.child = child;
+    state.prepared = prepared;
+    state.parseState = { model: prepared?.model };
     state.maxTurns = maxTurns;
     state.timer = setTimeout(() => {
       state.timedOut = true;
@@ -1312,6 +1323,14 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
         }
         break;
       case 'assistant': {
+        const unsafe = state.verified ? null : state.engine.verify?.(state.prepared);
+        state.verified = true;
+        if (unsafe) {
+          state.unsafe = unsafe;
+          state.result = { type: 'result', subtype: 'guard_missing', is_error: true, result: `${unsafe}.`, usage: {}, total_cost_usd: 0 };
+          killTree(state.child);
+          break;
+        }
         const task = this.store.getTask(taskId);
         this.update(taskId, { turns: (task?.turns ?? 0) + 1 });
         this.enforceTurnLimit(state);
@@ -1348,7 +1367,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
         break;
       }
       case 'result':
-        if (!state.turnLimitHit) state.result = msg;
+        if (!state.turnLimitHit && !state.unsafe) state.result = msg;
         break;
       default:
         break;
@@ -1395,9 +1414,9 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     const succeeded = res && res.subtype === 'success' && !res.is_error;
     // agy dừng phiên vì lệnh bị từ chối: lời kể dở của nhân viên có thể chứa chữ "quota", "429"... nên không dò hạn mức trên nó.
     const deniedStop = res?.subtype === 'error_denied';
-    if (!succeeded && !state.quota && !deniedStop) {
+    if (!succeeded && !state.quota && !deniedStop && !state.unsafe) {
       // Engine không phát sự kiện rate_limit_event thì tự nhận ra hết hạn mức từ lỗi.
-      const detected = state.engine.detectQuota?.({ res, stderrTail: state.stderrTail, code });
+      const detected = state.engine.detectQuota?.({ res, stderrTail: state.stderrTail, code, prepared: state.prepared });
       if (detected) state.quota = detected;
     }
     const quotaHit =
@@ -1412,6 +1431,10 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       this.log(taskId, 'stopped', 'Đã dừng theo yêu cầu.');
     } else if (this.stopped) {
       this.update(taskId, { ...totals, status: 'queued' });
+    } else if (state.quota?.retry) {
+      // Gói của bạn không có model này: engine đã nhớ, chạy lại ngay bằng model kế tiếp có trong gói.
+      this.update(taskId, { ...totals, status: 'queued', error: null });
+      this.log(taskId, 'system', `${state.quota.why}. Chạy lại bằng model khác.`);
     } else if (quotaHit) {
       const resumeAt = nextRetryAt({
         resetsAt: state.quota?.resetsAt ?? null,
@@ -1422,20 +1445,21 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       // Engine này hết hạn mức tới `resumeAt`. Còn engine khác làm được việc này thì chuyển ngay sang đó (xoay vòng),
       // không thì việc chờ; cả công ty chỉ nghỉ khi MỌI engine đã liên kết đều hết.
       this.blockEngine(state.engine.id, resumeAt);
-      const name = state.engine.id === 'claude' ? 'Pro' : state.engine.label;
+      const name = state.engine.label;
+      if (state.quota?.why) this.log(taskId, 'warn', `${state.quota.why}.`);
       const when = new Date(resumeAt).toLocaleTimeString('vi-VN');
       const next = this.engineFor({ ...task, session_id: null, engine: null }, now);
       if (next.engine && next.engine !== state.engine) {
         this.update(taskId, { ...totals, status: 'queued', resume_at: null, handoff_from: state.engine.id, error: null });
-        this.log(taskId, 'quota', `Hết hạn mức ${name} (hồi lúc ${when}). Chuyển việc sang ${next.engine.label} và làm tiếp.`);
+        this.log(taskId, 'quota', `${state.quota?.why ? 'Chưa dùng được' : 'Hết hạn mức'} ${name} (hồi lúc ${when}). Chuyển việc sang ${next.engine.label} và làm tiếp.`);
       } else {
         this.update(taskId, { ...totals, status: 'paused_quota', resume_at: resumeAt, error: null });
         const allUntil = this.allBlockedUntil(now);
         if (allUntil) {
           this.pauseCompany({ until: allUntil, reason: 'quota' });
-          this.log(taskId, 'quota', `Hết hạn mức ${name}. Cả công ty tạm nghỉ, sẽ làm tiếp lúc ${new Date(allUntil).toLocaleTimeString('vi-VN')}.`);
+          this.log(taskId, 'quota', `${state.quota?.why ? 'Chưa dùng được' : 'Hết hạn mức'} ${name}. Cả công ty tạm nghỉ, sẽ làm tiếp lúc ${new Date(allUntil).toLocaleTimeString('vi-VN')}.`);
         } else {
-          this.log(taskId, 'quota', `Hết hạn mức ${name}. Việc này cần engine ${state.engine.label}, sẽ làm tiếp lúc ${when} (các engine khác vẫn chạy việc khác).`);
+          this.log(taskId, 'quota', `${state.quota?.why ? 'Chưa dùng được' : 'Hết hạn mức'} ${name}. Việc này cần engine ${state.engine.label}, sẽ làm tiếp lúc ${when} (các engine khác vẫn chạy việc khác).`);
         }
       }
     } else if (succeeded && leadRun) {

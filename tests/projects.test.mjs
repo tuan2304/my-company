@@ -77,7 +77,7 @@ test('thêm thư mục chưa có git: phải đồng ý mới tạo; không lưu
     assert.equal((await addProject(cfg, { path: fresh })).id, added.id, 'thêm lại không sinh bản thứ hai');
     assert.equal((await addProject(cfg, { path: project })).id, 'main');
     assert.equal(listProjects(cfg).length, 2);
-    assert.throws(() => removeProject(cfg, 'main'), /đang mở/);
+    assert.throws(() => removeProject(cfg, 'main'), /chỉ định lúc khởi động/);
     removeProject(cfg, added.id);
     assert.equal(listProjects(cfg).length, 1);
     assert.equal(fs.existsSync(fresh), true);
@@ -169,6 +169,52 @@ test('chưa có dự án: công ty vẫn mở để chọn thư mục, nhưng kh
     const res = await fetch(`${url}/api/epics`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"title":"a","prompt":"b"}' });
     assert.equal(res.status, 400);
     assert.match((await res.json()).error, /chưa có dự án/);
+  } finally {
+    await company.close();
+    removeDir(root);
+  }
+});
+
+test('bỏ dự án: dự án chính và dự án đang mở cũng bỏ được, không xóa file; bỏ hết thì công ty vẫn mở; thêm lại thấy việc cũ', async () => {
+  const root = fs.realpathSync(tmpDir());
+  const { project, local } = makeProject(root);
+  fs.appendFileSync(path.join(local, 'project.md'), '\n');
+  fs.writeFileSync(path.join(local, 'project.md'), fs.readFileSync(path.join(local, 'project.md'), 'utf8').replace('name: proj', `name: proj\nroot: ${JSON.stringify(project)}`));
+  const other = makeProject(path.join(root, 'b')).project;
+  const { localDir, dataDir, worktreesDir, claudeBin, claudeArgsPrefix } = testConfig(root, project, local);
+  const overrides = { port: 0, localDir, dataDir, worktreesDir, claudeBin, claudeArgsPrefix };
+  const company = await runCompany({ cfg: loadConfig({ overrides }), withUi: false, overrides, log: () => {} });
+  const url = `http://127.0.0.1:${company.app.port}`;
+  const call = async (p, body) => {
+    const res = await fetch(url + p, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, ...(await res.json()) };
+  };
+  const at = (id) => waitFor(async () => (await call('/api/state').catch(() => null))?.project.id === id, { label: `mở ${id}` });
+  try {
+    company.app.store.createTask({ title: 'việc cũ', prompt: 'x', team: 'backend', member: 'An', role: 'backend-dev', model: 'haiku', effort: 'low' });
+    company.app.store.updateTask(1, { status: 'done' });
+    const { project: added } = await call('/api/projects', { path: other });
+    company.app.runner.running.set(9, {});
+    assert.match((await call('/api/projects/main/remove', {})).error, /đang làm dở/);
+    company.app.runner.running.delete(9);
+
+    const gone = await call('/api/projects/main/remove', {});
+    assert.equal(gone.opening, added.id, 'bỏ dự án đang mở thì sang dự án còn lại');
+    await at(added.id);
+    assert.deepEqual((await call('/api/projects')).projects.map((p) => p.id), [added.id]);
+
+    assert.equal((await call(`/api/projects/${added.id}/remove`, {})).opening, 'none');
+    await at('none');
+    assert.ok((await call('/api/state')).project.problem);
+    assert.deepEqual([(await call('/api/projects')).projects, (await call('/api/tasks')).tasks], [[], []]);
+    assert.equal(loadConfig({ overrides }).projectId, 'none', 'khởi động lại vẫn nhớ là đã bỏ');
+    assert.equal(loadConfig({ projectRoot: project, overrides }).projectId, 'main', 'chỉ đích danh bằng --project thì vẫn mở');
+    assert.ok(fs.existsSync(path.join(project, 'README.md')) && fs.existsSync(path.join(other, 'README.md')));
+
+    assert.equal((await call('/api/projects', { path: project })).project.id, 'main');
+    await call('/api/projects/main/open', {});
+    await at('main');
+    assert.equal((await call('/api/tasks')).tasks[0].title, 'việc cũ');
   } finally {
     await company.close();
     removeDir(root);

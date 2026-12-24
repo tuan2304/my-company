@@ -89,7 +89,7 @@ test('hết hạn mức Claude: việc chuyển sang Antigravity ngay, cả côn
     assert.ok(claude.blockedUntil > Date.now() + 300_000, 'Claude bị chặn tới giờ hồi');
     assert.equal(snap.engines.find((e) => e.id === 'agy').blockedUntil, 0);
     const events = ctx.store.listEvents(id).map((e) => `${e.kind}: ${e.summary}`);
-    assert.ok(events.some((e) => /^quota: Hết hạn mức Pro.*Chuyển việc sang Antigravity/.test(e)), events.join('\n'));
+    assert.ok(events.some((e) => /^quota: Hết hạn mức Claude Code.*Chuyển việc sang Antigravity/.test(e)), events.join('\n'));
     assert.ok(events.some((e) => /^system: Chuyển từ Claude Code sang Antigravity/.test(e)));
 
     // Việc kế tiếp (của người khác) không đụng tới Claude nữa trong lúc nó còn bị chặn.
@@ -332,7 +332,7 @@ test('POST /api/engines: chủ liên kết engine và đổi thứ tự; chỉ n
     const ok = await post(app.port, '/api/engines', { order: ['agy', 'claude'] });
     assert.equal(ok.status, 200);
     assert.deepEqual(ok.json.order, ['agy', 'claude']);
-    assert.deepEqual(ok.json.engines.map((e) => [e.id, e.linked, e.order]), [['claude', true, 1], ['agy', true, 0]], 'trả sẵn danh sách mới cho giao diện');
+    assert.deepEqual(ok.json.engines.map((e) => [e.id, e.linked, e.order]), [['claude', true, 1], ['agy', true, 0], ['codex', false, -1]], 'trả sẵn danh sách mới cho giao diện');
     assert.deepEqual(app.runner.engines.map((e) => e.id), ['agy', 'claude']);
     assert.equal(app.runner.engine.id, 'agy', 'engine đầu danh sách là engine ưu tiên');
     const after = await get(app.port, '/api/engines');

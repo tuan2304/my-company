@@ -269,7 +269,7 @@ export interface EngineInfo {
   /** Bậc model của công ty (haiku/sonnet/opus) thành model thật của engine này. */
   tiers: Record<string, string | null>;
   detail: string;
-  capabilities: { mcp: boolean; maxTurns: boolean; triage: boolean };
+  capabilities: { mcp: boolean; lead?: boolean; maxTurns: boolean; triage: boolean };
   /** Giờ (ms) engine hết hạn mức tới lúc nào, 0 nếu đang dùng được. */
   blockedUntil: number;
 }

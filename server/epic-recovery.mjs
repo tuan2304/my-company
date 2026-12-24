@@ -121,7 +121,7 @@ async function analyze({ store, projectRoot, id }) {
     }
     options.push({
       action: 'tech_merge', label: 'Nhờ Kỹ thuật gỡ xung đột',
-      hint: 'Ghép lại; chỗ xung đột được giao cho kỹ thuật viên (model mạnh nhất) gỡ, giữ đủ ý của cả hai team, chạy test rồi ghép tiếp. Tốn hạn mức Pro nhiều hơn.',
+      hint: 'Ghép lại; chỗ xung đột được giao cho kỹ thuật viên (model mạnh nhất) gỡ, giữ đủ ý của cả hai team, chạy test rồi ghép tiếp. Tốn hạn mức nhiều hơn.',
       guidance: false,
     });
     recommended = 'tech_merge';

@@ -146,7 +146,7 @@ test('hết hạn mức: cả công ty tạm dừng rồi tự làm tiếp bằn
     const resumedCall = ctx.calls().find((c) => c.resumed);
     assert.ok(resumedCall, 'lần chạy lại phải dùng --resume');
     assert.equal(resumedCall.args[resumedCall.args.indexOf('--resume') + 1], 'fake-session-1234');
-    assert.ok(ctx.store.listEvents(id).some((e) => e.kind === 'quota' && /Hết hạn mức Pro/.test(e.summary)));
+    assert.ok(ctx.store.listEvents(id).some((e) => e.kind === 'quota' && /Hết hạn mức Claude Code/.test(e.summary)));
   } finally {
     await ctx.cleanup();
   }

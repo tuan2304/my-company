@@ -43,7 +43,7 @@ function stateLine(task: Task, now: number): string {
   switch (task.status) {
     case 'queued': return 'Đang chờ tới lượt chạy.';
     case 'running': return task.started_at && now ? `Đang làm, đã chạy ${formatDuration(now - task.started_at)}.` : 'Đang làm.';
-    case 'paused_quota': return task.resume_at && now ? `Hết hạn mức Pro, tự làm tiếp sau ${formatCountdown(task.resume_at, now)}.` : 'Hết hạn mức Pro, sẽ tự làm tiếp.';
+    case 'paused_quota': return task.resume_at && now ? `Hết hạn mức, tự làm tiếp sau ${formatCountdown(task.resume_at, now)}.` : 'Hết hạn mức, sẽ tự làm tiếp.';
     case 'waiting_answer': return task.ask_owner_id !== null ? 'Đang chờ bạn trả lời một câu hỏi.' : 'Đang chờ đồng nghiệp trả lời.';
     case 'submitted': return 'Đã nộp, đang chờ Trưởng nhóm duyệt.';
     case 'done': return task.duration_ms ? `Xong sau ${formatDuration(task.duration_ms)}.` : 'Đã xong.';
@@ -174,7 +174,7 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
             {task.kind === 'work' && task.job_id !== null && <div><dt>Bị trả lại</dt><dd>{task.revisions} lần</dd></div>}
             <div><dt>Thời gian</dt><dd>{task.duration_ms ? formatDuration(task.duration_ms) : '—'}</dd></div>
             <div><dt>Token (tổng)</dt><dd>{formatTokens(allTokens)}</dd></div>
-            <div><dt>Ước tính giá API</dt><dd title="Chỉ để so sánh mức dùng. Bạn dùng gói Pro nên không bị tính khoản này.">${task.est_cost_usd.toFixed(3)}</dd></div>
+            <div><dt>Ước tính giá API</dt><dd title="Chỉ để so sánh mức dùng. Bạn dùng gói đăng ký nên không bị tính khoản này.">${task.est_cost_usd.toFixed(3)}</dd></div>
             <div className="meta-wide"><dt>Nhánh</dt><dd>{task.branch ?? '—'}</dd></div>
           </dl>
           {(task.level_reason || task.escalations > 0) && (

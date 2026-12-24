@@ -117,7 +117,7 @@ function leadOptions(task, facts, code, next) {
     options.push({ action: 'continue', label: 'Chạy lại, làm tiếp phiên cũ', hint: `${who} làm tiếp đúng phiên cũ, không mất những gì đã đọc và đã làm. Có thêm lượt và thời gian. Bạn có thể dặn thêm.`, guidance: 'optional' });
   }
   if (next) {
-    options.push({ action: 'raise', label: `Nâng lên ${next.model} rồi chạy lại`, hint: `Dùng model mạnh hơn (${task.model ?? '?'} → ${next.model}), tốn hạn mức Pro nhiều hơn.${facts.canResume ? '' : ' Không còn phiên cũ nên chạy lại từ đầu.'}`, guidance: 'optional' });
+    options.push({ action: 'raise', label: `Nâng lên ${next.model} rồi chạy lại`, hint: `Dùng model mạnh hơn (${task.model ?? '?'} → ${next.model}), tốn hạn mức nhiều hơn.${facts.canResume ? '' : ' Không còn phiên cũ nên chạy lại từ đầu.'}`, guidance: 'optional' });
   }
   options.push({ action: 'redo', label: 'Chạy lại từ đầu', hint: `Phiên mới, ${who} đọc lại yêu cầu từ đầu. Nên dặn rõ điều cần làm khác đi.`, guidance: 'recommended' });
   return options;
@@ -165,10 +165,10 @@ export function diagnose(task, facts) {
       add('continue', 'Làm tiếp', 'Nhân viên làm tiếp đúng phiên cũ, không mất phần đã làm. Có thêm lượt và thời gian. Bạn có thể dặn thêm.', 'optional');
     }
     if (facts.techAvailable) {
-      add('technician', 'Chuyển cho Kỹ thuật', 'Kỹ thuật viên (model mạnh nhất, suy luận cao) tiếp quản phần đang có, tìm nguyên nhân gốc rồi làm cho xong và nộp bài. Tốn hạn mức Pro nhiều hơn. Bạn có thể dặn thêm.', 'optional');
+      add('technician', 'Chuyển cho Kỹ thuật', 'Kỹ thuật viên (model mạnh nhất, suy luận cao) tiếp quản phần đang có, tìm nguyên nhân gốc rồi làm cho xong và nộp bài. Tốn hạn mức nhiều hơn. Bạn có thể dặn thêm.', 'optional');
     }
     if (next && facts.canResume) {
-      add('raise', `Nâng lên ${next.model} rồi làm tiếp`, `Dùng model mạnh hơn (${task.model ?? '?'} → ${next.model}), tốn hạn mức Pro nhiều hơn.`, 'optional');
+      add('raise', `Nâng lên ${next.model} rồi làm tiếp`, `Dùng model mạnh hơn (${task.model ?? '?'} → ${next.model}), tốn hạn mức nhiều hơn.`, 'optional');
     }
     add('redo', 'Làm lại từ đầu', 'Nhánh mới, phiên mới; nhánh cũ vẫn giữ để xem. Nên dặn rõ điều cần làm khác đi.', 'recommended');
     if (facts.hasWork) {

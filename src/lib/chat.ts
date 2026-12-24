@@ -144,13 +144,14 @@ function fromSystem(e: FeedEvent): Draft | null {
   }
   if ((m = s.match(/^Chưa xong sau .+? Nâng lên (\S+)/))) return { from: null, text: `Việc của ${e.member} khó hơn dự tính, chuyển lên model ${capital(m[1])} để làm tiếp.` };
   if (/^Bị chặn bởi giới hạn/.test(s)) return null; // luôn có dòng "Hết hạn mức" nói rõ hơn đi kèm
+  const out = s.startsWith('Hết') ? 'Hết lượt dùng' : 'Tạm chưa dùng được';
   const hour = (t: string | undefined) => (t ? t.split(':').slice(0, 2).join(':') : '');
-  if ((m = s.match(/^Hết hạn mức (.+?) \(hồi lúc ([\d:]+)[^)]*\)\. Chuyển việc sang (.+?) và làm tiếp/))) return { from: null, text: `Hết lượt dùng ${ai(m[1])} đến ${hour(m[2])}. Việc của ${e.member} chuyển sang ${m[3]}.` };
-  if ((m = s.match(/^Hết hạn mức (.+?)\. Cả công ty tạm nghỉ, sẽ làm tiếp lúc ([\d:]+)/))) return { from: null, text: `Hết lượt dùng ${ai(m[1])}. Cả công ty nghỉ, làm tiếp lúc ${hour(m[2])}.` };
-  if ((m = s.match(/^Hết hạn mức (.+?)\. Việc này cần engine .+?, sẽ làm tiếp lúc ([\d:]+)/))) return { from: null, text: `Hết lượt dùng ${ai(m[1])}. Việc của ${e.member} chờ đến ${hour(m[2])}.` };
+  if ((m = s.match(/^(?:Hết hạn mức|Chưa dùng được) (.+?) \(hồi lúc ([\d:]+)[^)]*\)\. Chuyển việc sang (.+?) và làm tiếp/))) return { from: null, text: `${out} ${ai(m[1])} đến ${hour(m[2])}. Việc của ${e.member} chuyển sang ${m[3]}.` };
+  if ((m = s.match(/^(?:Hết hạn mức|Chưa dùng được) (.+?)\. Cả công ty tạm nghỉ, sẽ làm tiếp lúc ([\d:]+)/))) return { from: null, text: `${out} ${ai(m[1])}. Cả công ty nghỉ, làm tiếp lúc ${hour(m[2])}.` };
+  if ((m = s.match(/^(?:Hết hạn mức|Chưa dùng được) (.+?)\. Việc này cần engine .+?, sẽ làm tiếp lúc ([\d:]+)/))) return { from: null, text: `${out} ${ai(m[1])}. Việc của ${e.member} chờ đến ${hour(m[2])}.` };
   return { from: null, text: plainText(s) };
 }
-const ai = (name: string) => (name === 'Pro' ? 'Claude' : name);
+const ai = (name: string) => (/^(Pro|Claude Code)$/.test(name) ? 'Claude' : name);
 
 /** Từ nhật ký (mới nhất trước, như API trả về) ra tin nhắn theo thứ tự thời gian. `teamOf` cho biết một người thuộc team nào. */
 export function toMessages(events: FeedEvent[], teamOf: (member: string) => string | null): ChatMessage[] {

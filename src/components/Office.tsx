@@ -25,7 +25,7 @@ interface Props {
   lastTool: Record<number, string>;
   /** Các AI đã liên kết và model thật của chúng (rỗng nếu chưa tải): hiện trong thẻ nhân viên. */
   engines?: EngineInfo[];
-  /** Thời điểm công ty nghỉ giải lao tới (hết hạn mức Pro), 0 nếu không nghỉ. */
+  /** Thời điểm công ty nghỉ giải lao tới (hết hạn mức), 0 nếu không nghỉ. */
   pausedUntil: number;
   now: number;
   /** Thanh bên đang thu gọn: đổi thì cảnh lướt về giữa phần trống. */
@@ -177,7 +177,7 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
 
       <div className="stage-notices" aria-live="polite">
         {pausedUntil > now && (
-          <p className="pill pill-warn" data-testid="office-break">Hết hạn mức Pro: cả công ty đang nghỉ giải lao, tự làm tiếp khi hạn mức hồi.</p>
+          <p className="pill pill-warn" data-testid="office-break">Hết hạn mức: cả công ty đang nghỉ giải lao, tự làm tiếp khi hạn mức hồi.</p>
         )}
       </div>
 
