@@ -59,6 +59,10 @@ Lần mở đầu tiên mất khoảng một phút để dựng giao diện. Sau
 2. Khai lệnh nhân viên được chạy, ví dụ `npm test`, trong hồ sơ dự án. **Chưa khai thì họ không chạy được lệnh nào, kể cả test.** Có sẵn câu lệnh mẫu để nhờ AI điền giúp: [Hồ sơ dự án](docs/CAI-DAT.md#hồ-sơ-dự-án).
 3. Thử một việc nhỏ: *"Chạy thử toàn bộ test rồi báo lại cái nào hỏng, không sửa code"*.
 
+### Dùng từ điện thoại
+
+Cài app Tailscale trên điện thoại và đăng nhập, rồi trên máy tính bấm đúp **`Cai-dien-thoai.cmd`** và làm theo cửa sổ hiện ra. Chỉ thiết bị trong tài khoản Tailscale của bạn vào được, và vẫn phải nhập PIN. Máy tính phải bật.
+
 ### Liên kết thêm ChatGPT (Codex)
 
 1. Mở cửa sổ lệnh, chạy `npm install -g @openai/codex`.

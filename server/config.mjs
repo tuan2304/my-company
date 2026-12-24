@@ -26,6 +26,22 @@ export function normalizePublicHost(raw) {
   return host;
 }
 
+/** Tên máy do Cai-dien-thoai.cmd ghi lại, để mở app bằng biểu tượng vẫn bật cổng từ xa mà không cần đặt biến môi trường. */
+const remoteFile = (dataDir) => path.join(dataDir, 'remote.json');
+
+export function saveRemoteHost(dataDir, host) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(remoteFile(dataDir), `${JSON.stringify({ host: normalizePublicHost(host) }, null, 2)}\n`, 'utf8');
+}
+
+export function savedRemoteHost(dataDir) {
+  try {
+    return normalizePublicHost(JSON.parse(fs.readFileSync(remoteFile(dataDir), 'utf8')).host);
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Gốc dự án ghi trong hồ sơ dự án (khóa `root:` của local/project.md), để "npm start" không cần --project mỗi lần.
  * Đường dẫn tương đối tính từ thư mục công cụ. Trả về '' nếu chưa có hồ sơ hoặc hồ sơ không khai (hồ sơ hỏng thì
@@ -110,8 +126,8 @@ export function loadConfig({ projectRoot, projectId, overrides = {} } = {}) {
     port: intFromEnv('OFFICE_PORT', 4310),
     // Truy cập từ xa (giai đoạn 6E): cổng RIÊNG, luôn đòi PIN, chỉ nghe loopback. Tailscale trỏ vào cổng này
     // (tailscale serve --bg 4311), còn cổng chính chỉ dành cho trình duyệt trên chính máy này.
-    // Chỉ bật khi đặt COMPANY_PUBLIC_HOST.
-    publicHost: normalizePublicHost(process.env.COMPANY_PUBLIC_HOST),
+    // Chỉ bật khi đã nối điện thoại (Cai-dien-thoai.cmd) hoặc đặt COMPANY_PUBLIC_HOST.
+    publicHost: normalizePublicHost(process.env.COMPANY_PUBLIC_HOST) || savedRemoteHost(dataDir),
     remotePort: intFromEnv('COMPANY_REMOTE_PORT', 4311),
     // Thêm dịch vụ nhận thông báo đẩy ngoài danh sách có sẵn (tên máy, phân cách bằng dấu phẩy). Thường không cần.
     pushHosts: (process.env.COMPANY_PUSH_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),

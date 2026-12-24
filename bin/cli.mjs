@@ -224,8 +224,8 @@ function readHidden(prompt) {
       reject(new Error('Cần chạy trong cửa sổ lệnh thật để nhập PIN (không đọc được từ ống dẫn).'));
       return;
     }
+    stdin.setRawMode(true); // tắt hiện chữ TRƯỚC khi mời gõ, để không lộ ký tự nào
     stdout.write(prompt);
-    stdin.setRawMode(true);
     stdin.resume();
     stdin.setEncoding('utf8');
     let buf = '';
