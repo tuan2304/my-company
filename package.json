@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Công ty ảo chạy bằng Claude Code (gói Pro), chia team, có văn phòng 3D",
+  "description": "Công ty ảo chạy bằng Claude Code (gói Pro): Giám đốc, các team, văn phòng pixel",
   "engines": {
     "node": ">=22.13"
   },
@@ -14,6 +14,7 @@
   "scripts": {
     "init": "node bin/cli.mjs init",
     "start": "node bin/cli.mjs start",
+    "app": "node bin/app.mjs",
     "dev": "node bin/cli.mjs start --dev",
     "doctor": "node bin/cli.mjs doctor",
     "baseline": "node bin/cli.mjs baseline",
@@ -29,7 +30,6 @@
     "next": "^16.4.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "three": "^0.187.0",
     "web-push": "^3.6.7",
     "yaml": "^2.9.1"
   },
@@ -37,7 +37,6 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@types/three": "^0.187.0",
     "eslint": "^9.0.0",
     "eslint-config-next": "^16.4.5",
     "typescript": "^5.9.0"

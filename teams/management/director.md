@@ -1,7 +1,7 @@
 ---
 title: Giám đốc
-# Lập kế hoạch cho cả yêu cầu cần suy nghĩ nhiều nên dùng model cao; kiểm tra kết quả nhẹ hơn nên dùng model vừa.
-model: opus
+# Model cho yêu cầu ở mức Bình thường. Yêu cầu khó tự lên opus, đơn giản thì suy luận ít hơn (server/levels.mjs).
+model: sonnet
 effort: high
 review_model: sonnet
 review_effort: medium

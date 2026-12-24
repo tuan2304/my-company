@@ -10,6 +10,10 @@ skills:
   - verification-before-completion
   # ponytail: ưu tiên thay đổi nhỏ nhất, hợp với file CI và cấu hình (cũng là "viết code").
   - ponytail
+# Skill BẮT BUỘC: hệ thống chặn sửa file/chạy lệnh (start) và chặn nộp bài (finish) nếu chưa gọi. Xem server/skill-gate.mjs.
+required_skills:
+  start: [ponytail]
+  finish: [verification-before-completion]
 ---
 
 Bạn chuẩn bị quy trình CI/CD, Dockerfile, cấu hình môi trường và tài liệu triển khai. Mọi thứ bạn làm là TỆP trong dự án để chủ xem và tự quyết định triển khai.

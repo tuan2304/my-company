@@ -5,8 +5,8 @@ import { shorten } from './guard.mjs';
 /**
  * Tự đánh giá độ khó của một việc để chọn model.
  * Dùng một lần gọi `haiku` rất nhỏ: không công cụ, một lượt, chỉ đọc mô tả việc.
- * Sau này Trưởng nhóm sẽ tự gán độ khó khi chia việc; đây là bản thay thế khi chưa có Trưởng nhóm.
- * Mọi lỗi đều quay về mức "normal" để việc vẫn chạy.
+ * Dùng cho việc của nhân viên và lượt lập kế hoạch của Trưởng nhóm, Giám đốc (duyệt bài và trả lời câu hỏi theo độ khó của việc gốc).
+ * Không gọi được AI thì đoán theo từ khóa trong mô tả (guessLevel), không rõ thì "normal", để việc vẫn chạy.
  */
 
 export const RUBRIC = `You classify software tasks by difficulty so the right AI model is used. Answer with ONE JSON object and nothing else: {"level":"easy|normal|hard","reason":"<one short sentence in Vietnamese>"}.
@@ -30,12 +30,33 @@ export function nextTier(model) {
   return index >= 0 && index < TIERS.length - 1 ? TIERS[index + 1] : null;
 }
 
+const EASY_WORDS = /đổi (?:chữ|tên|màu|nhãn|tiêu đề)|sửa (?:chữ|chính tả|lỗi gõ|câu chữ)|lỗi chính tả|đổi biểu tượng|\btypo\b|\brename\b/iu;
+const HARD_WORDS = [
+  /kiến trúc|architecture/iu, /migration|\bschema\b|lược đồ|cơ sở dữ liệu|database/iu, /xác thực|phân quyền|đăng nhập|\bauth/iu,
+  /bảo mật|\brls\b|security/iu, /thanh toán|payment/iu, /đồng thời|race condition|tranh chấp/iu, /hiệu năng|performance|tối ưu tốc độ/iu,
+  /refactor|viết lại (?:toàn bộ|hết)|tái cấu trúc/iu, /nhiều team|toàn bộ hệ thống/iu,
+];
+
+/** Đoán độ khó theo từ khóa, chỉ dùng khi không hỏi được AI. Tiêu đề nói rõ hơn mô tả nên được tin hơn. */
+export function guessLevel({ title = '', prompt = '' }) {
+  const body = ownPrompt(prompt);
+  if (EASY_WORDS.test(title) && body.length < 600) return 'easy';
+  if (HARD_WORDS.some((w) => w.test(title)) || HARD_WORDS.filter((w) => w.test(body)).length >= 2) return 'hard';
+  return 'normal';
+}
+
+/** Phần mô tả của chính việc này: bỏ hợp đồng chung đính kèm (tả cả phần của team khác, làm việc nào trông cũng khó). */
+const ownPrompt = (prompt) => String(prompt ?? '').split('\n## Hợp đồng chung')[0].trim();
+
+const PLAN_NOTE = 'This role only PLANS the work: it reads the code and splits the task for other people. Rate how hard the task below is to design and split correctly.';
+
 export function buildTriagePrompt({ task, role, project }) {
   return [
     `Role that will do the task: ${role.title}`,
+    ['plan', 'dplan'].includes(task.kind) ? PLAN_NOTE : '',
     project?.stack?.length ? `Technologies: ${project.stack.join(', ')}` : '',
     `Title: ${task.title}`,
-    `Description:\n${task.prompt}`,
+    `Description:\n${ownPrompt(task.prompt)}`,
     task.acceptance?.trim() ? `Acceptance criteria:\n${task.acceptance}` : '',
   ].filter(Boolean).join('\n\n');
 }
@@ -53,7 +74,7 @@ export function parseTriage(text) {
   }
 }
 
-const FALLBACK_REASON = 'Không đánh giá được độ khó, dùng mức Bình thường.';
+const FALLBACK_REASON = 'Không đánh giá được độ khó bằng AI nên chọn mức theo mô tả việc.';
 
 /** Trả về { level, reason, ok, usage, costUsd }. Không bao giờ ném lỗi. */
 export function triageTask({ cfg, engine: given = null, task, role, project, cwd, onChild, timeoutMs = 60_000 }) {
@@ -68,13 +89,13 @@ export function triageTask({ cfg, engine: given = null, task, role, project, cwd
       clearTimeout(timer);
       resolve({ usage: {}, costUsd: 0, ...value });
     };
-    const fallback = () => ({ level: 'normal', reason: FALLBACK_REASON, ok: false });
+    const fallback = () => ({ level: guessLevel(task), reason: FALLBACK_REASON, ok: false });
 
     let engine;
     try {
       engine = given ?? getEngine(cfg);
-      // Engine mà mỗi lần gọi đã tốn nhiều hạn mức nền (agy ~8 nghìn token) thì không đánh giá bằng AI: dùng mức Bình thường.
-      if (!engine.capabilities.triage) return finish({ level: 'normal', reason: `Engine ${engine.id} không tự đánh giá độ khó (tiết kiệm hạn mức), dùng mức Bình thường.`, ok: false });
+      // Engine mà mỗi lần gọi đã tốn nhiều hạn mức nền (agy ~8 nghìn token) thì không đánh giá bằng AI: đoán theo mô tả.
+      if (!engine.capabilities.triage) return finish({ level: guessLevel(task), reason: `Engine ${engine.id} không tự đánh giá độ khó (tiết kiệm hạn mức) nên chọn mức theo mô tả việc.`, ok: false });
       const { bin, prefix } = engine.command(cfg);
       child = spawn(bin, [...prefix, ...engine.triageArgs(RUBRIC)], {
         cwd, env: engine.env(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,

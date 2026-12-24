@@ -5,11 +5,12 @@ import type { OfficeScene, SceneDebug, SceneOptions } from './scene-types';
 import type { Action, Actor, OfficeSim } from './sim';
 import { bubbleOf, formatCountdown, IDLE_VIEW, lampOf, type Lamp } from './status';
 import * as S from './sprites';
-import { CHAIR_COLORS, chairTop, deskTop, disc, drawDecor, drawFurniture, drawPerson, ellipse, rect, type Arms, type G } from './topdown';
+import { clearCharacterCache, drawPerson, headTop, type Arms } from './characters';
+import { CHAIR_COLORS, chairTop, deskTop, disc, drawDecor, drawFurniture, ellipse, rect, type G } from './topdown';
 
 /**
- * Bộ vẽ 2D pixel art nhìn thẳng từ trên xuống như một mặt bằng văn phòng: 16 px = 1 mét, vẽ ra khung nhỏ rồi phóng to
- * nguyên bước (không làm mờ). Phần tĩnh (sàn, tường, đồ đạc) vẽ một lần; mỗi khung chỉ vẽ lại phần động.
+ * Bộ vẽ 2D pixel art: mặt bằng văn phòng nhìn từ trên xuống, nhân vật kiểu game nhập vai cổ điển. 16 px = 1 mét, vẽ ra khung nhỏ
+ * rồi phóng to giữ nguyên hạt pixel. Nhãn chữ vẽ riêng ở độ phân giải màn hình. Phần tĩnh (sàn, tường, đồ đạc) vẽ một lần; mỗi khung chỉ vẽ lại phần động.
  */
 
 const U = S.U;
@@ -18,7 +19,9 @@ const LAMP_HEX: Record<Lamp, string> = {
   needs_you: '#facc15', overload: '#f97316', working: '#22c55e', waiting: '#3b82f6', queued: '#f59e0b', failed: '#ef4444', idle: '#94a3b8',
 };
 const PAPER_HEX: Record<FlowKind, string> = { assign: '#fffbeb', report: '#93c5fd', return: '#f87171', file: '#86efac', ask: '#fde047', reply: '#c4b5fd' };
+const NIGHT_TINT = '#829ccf';
 const ZOOMS = [0.5, 0.75, 1, 1.5, 2, 3, 4, 6];
+const UI_FONT = '-apple-system, "Inter", "Segoe UI", system-ui, sans-serif';
 const OUTER_PX = 5;
 const INNER_PX = 3;
 
@@ -90,19 +93,21 @@ interface Label {
   plain?: boolean;
 }
 
-/** Dựng văn phòng 2D pixel art của một tầng trong `host`. Bộ mô phỏng được truyền vào để 3D và 2D dùng chung (đổi chế độ không làm mọi người đi lại từ đầu). */
+/** Dựng văn phòng 2D pixel art của một tầng trong `host`. Bộ mô phỏng do bên gọi giữ, nên đổi tầng hay đổi sáng/tối thì mọi người vẫn đứng đúng chỗ. */
 export function createPixelScene(host: HTMLElement, layout: OfficeLayout, options: SceneOptions, sim: OfficeSim): OfficeScene {
   const motion = !options.reducedMotion;
   const night = options.dark;
   const { walls } = layout;
 
   // ---------- Khung thế giới: tòa nhà, vỉa hè và con đường phía trước ----------
-  const minX = walls.minX - 4;
-  const minZ = walls.minZ - 4;
-  const maxX = walls.maxX + 4;
-  const maxZ = walls.maxZ + 8.6;
-  const baseW = Math.ceil((maxX - minX) * U);
-  const baseH = Math.ceil((maxZ - minZ) * U);
+  // Khung có tòa nhà. Ngoài khung là các ô cảnh lặp vô tận (outside), nên thu nhỏ hay kéo đi đâu cũng kín.
+  const minX = walls.minX - 16;
+  const minZ = walls.minZ - 12;
+  const maxX = walls.maxX + 16;
+  const maxZ = walls.maxZ + 18;
+  // Bội của 32 px để nền cỏ và vạch đường nối liền với các ô cảnh lặp lại bên ngoài.
+  const baseW = Math.ceil(((maxX - minX) * U) / 32) * 32;
+  const baseH = Math.ceil(((maxZ - minZ) * U) / 32) * 32;
   const bx = (x: number) => (x - minX) * U;
   const by = (z: number) => (z - minZ) * U;
 
@@ -116,6 +121,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   if (!dctx) throw new Error('Không tạo được canvas 2D');
   const { c: base, g: bg } = newCanvas(baseW, baseH);
   const { c: world, g: wg } = newCanvas(baseW, baseH);
+  const zoomed = newCanvas(1, 1);
 
   // =============================== Lớp tĩnh ===============================
   const fill = (g: G, tile: HTMLCanvasElement, x: number, y: number, w: number, h: number) => {
@@ -135,25 +141,31 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   const SW = 1.6; // vỉa hè
   const roadZ0 = walls.maxZ + SW + 0.6;
   const ROAD_H = 4.4;
+  let pen: G = wg; // canvas đang vẽ: khung có tòa nhà, rồi tới các ô cảnh bên ngoài
+  const grass = () => fill(pen, S.floorTile('grass', night ? '#2f6a4a' : '#7cc47f'), 0, 0, baseW, baseH);
+  const road = () => {
+    fill(pen, S.floorTile('asphalt', '#5d586d'), 0, by(roadZ0), baseW, ROAD_H * U);
+    rect(pen, '#2a2540', 0, by(roadZ0) - 1, baseW, 1);
+    rect(pen, '#2a2540', 0, by(roadZ0) + ROAD_H * U, baseW, 1);
+    for (let x = 9; x < baseW; x += 32) rect(pen, '#f2eeee', x, by(roadZ0) + (ROAD_H * U) / 2 - 1, 14, 2);
+    fill(pen, S.floorTile('stone', '#d8d2dc'), 0, by(roadZ0) + ROAD_H * U + 1, baseW, 1.8 * U);
+  };
+  const inFrame = (x: number, y: number) => x > 15 && y > 15 && x < baseW - 15 && y < baseH - 15; // không để cây bị cắt ở mép
   // cỏ, vỉa hè, đường
-  fill(wg, S.floorTile('grass', night ? '#2f6a4a' : '#7cc47f'), 0, 0, baseW, baseH);
+  grass();
   fill(wg, S.floorTile('stone', '#d8d2dc'), bx(walls.minX - SW), by(walls.minZ - SW), (walls.maxX - walls.minX + SW * 2) * U, (walls.maxZ - walls.minZ + SW * 2) * U);
-  fill(wg, S.floorTile('asphalt', '#5d586d'), 0, by(roadZ0), baseW, ROAD_H * U);
-  rect(wg, '#2a2540', 0, by(roadZ0) - 1, baseW, 1);
-  rect(wg, '#2a2540', 0, by(roadZ0) + ROAD_H * U, baseW, 1);
-  for (let x = 4; x < baseW; x += 26) rect(wg, '#f2eeee', x, by(roadZ0) + (ROAD_H * U) / 2 - 1, 14, 2);
+  road();
   for (let i = 0; i < 7; i += 1) rect(wg, '#f2eeee', bx(walls.minX + 2) + i * 5, by(roadZ0) + 3, 3, ROAD_H * U - 6); // vạch qua đường
-  fill(wg, S.floorTile('stone', '#d8d2dc'), 0, by(roadZ0) + ROAD_H * U + 1, baseW, baseH);
   // xe nhìn từ trên
   const car = (x: number, y: number, w: number, color: string) => {
-    rect(wg, 'rgba(30,20,50,0.3)', x + 2, y + 2, w, 13);
-    rect(wg, '#2a2540', x, y, w, 13);
-    rect(wg, color, x + 1, y + 1, w - 2, 11);
-    rect(wg, S.lighten(color, 0.2), x + 1, y + 1, w - 2, 2);
-    rect(wg, '#9fd4ee', x + Math.round(w * 0.55), y + 2, Math.round(w * 0.2), 9);
-    rect(wg, '#9fd4ee', x + 4, y + 3, 4, 7);
-    rect(wg, '#fff1b0', x + w - 3, y + 2, 2, 2);
-    rect(wg, '#fff1b0', x + w - 3, y + 9, 2, 2);
+    rect(pen, 'rgba(30,20,50,0.3)', x + 2, y + 2, w, 13);
+    rect(pen, '#2a2540', x, y, w, 13);
+    rect(pen, color, x + 1, y + 1, w - 2, 11);
+    rect(pen, S.lighten(color, 0.2), x + 1, y + 1, w - 2, 2);
+    rect(pen, '#9fd4ee', x + Math.round(w * 0.55), y + 2, Math.round(w * 0.2), 9);
+    rect(pen, '#9fd4ee', x + 4, y + 3, 4, 7);
+    rect(pen, '#fff1b0', x + w - 3, y + 2, 2, 2);
+    rect(pen, '#fff1b0', x + w - 3, y + 9, 2, 2);
   };
   car(bx(walls.minX + 6), by(roadZ0) + 5, 30, '#6cc4c4');
   car(bx(walls.minX + 26), by(roadZ0) + 36, 30, '#e86f8f');
@@ -161,10 +173,10 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   // cây nhìn từ trên (tán tròn nhiều lớp)
   const tree = (x: number, y: number, r: number, seed: number) => {
     const greens = ['#3f9a5a', '#4aa968', '#5cc07a', '#7ad493'];
-    ellipse(wg, 'rgba(30,20,50,0.25)', x + 3, y + 3, r + 1, r);
-    disc(wg, '#2f7a47', x, y, r + 1);
-    [[0, 0, r], [-r * 0.45, -r * 0.3, r * 0.65], [r * 0.4, r * 0.25, r * 0.6]].forEach(([dx, dy, rr], i) => disc(wg, greens[(seed + i) % greens.length], x + dx, y + dy, rr));
-    disc(wg, '#a6e6b8', x - r * 0.3, y - r * 0.35, Math.max(r * 0.25, 1));
+    ellipse(pen, 'rgba(30,20,50,0.25)', x + 3, y + 3, r + 1, r);
+    disc(pen, '#2f7a47', x, y, r + 1);
+    [[0, 0, r], [-r * 0.45, -r * 0.3, r * 0.65], [r * 0.4, r * 0.25, r * 0.6]].forEach(([dx, dy, rr], i) => disc(pen, greens[(seed + i) % greens.length], x + dx, y + dy, rr));
+    disc(pen, '#a6e6b8', x - r * 0.3, y - r * 0.35, Math.max(r * 0.25, 1));
   };
   let seed = 0;
   for (let x = walls.minX - 1; x <= walls.maxX + 1; x += 4.6) tree(bx(x), by(walls.minZ - 2.6), 9 + (seed % 3), seed++);
@@ -172,7 +184,71 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     tree(bx(walls.minX - 2.6), by(z), 9 + (seed % 3), seed++);
     tree(bx(walls.maxX + 2.6), by(z), 9 + (seed % 3), seed++);
   }
-  for (let x = walls.minX + 1; x <= walls.maxX; x += 9) tree(bx(x), by(roadZ0) + ROAD_H * U + 18, 8, seed++);
+  const roadTrees = () => {
+    for (let x = 48; x < baseW - 15; x += 144) tree(x, by(roadZ0) + ROAD_H * U + 18, 8, seed++);
+  };
+  roadTrees();
+  // vườn ngoài: cây, bụi hoa và ao nhỏ rải theo công thức cố định (mỗi lần mở đều giống nhau)
+  const pond = (x: number, y: number) => {
+    ellipse(pen, '#b7a98c', x, y, 38, 22);
+    ellipse(pen, '#4fa9d8', x, y, 35, 19);
+    ellipse(pen, '#7cc6ea', x - 4, y - 4, 24, 10);
+    for (const [dx, dy] of [[-14, 6], [12, -8], [18, 5]]) {
+      ellipse(pen, '#3f9a5a', x + dx, y + dy, 5, 3);
+      rect(pen, '#ff9fc0', x + dx, y + dy - 1, 2, 2);
+    }
+  };
+  const flowers = (x: number, y: number, i: number) => {
+    const petal = ['#ff9fc0', '#ffd84a', '#ffffff', '#c4a5ff'][i % 4];
+    for (const [dx, dy] of [[0, 0], [5, 3], [-4, 4], [2, 7]]) {
+      rect(pen, '#3f9a5a', x + dx, y + dy + 2, 1, 2);
+      rect(pen, petal, x + dx - 1, y + dy, 3, 2);
+    }
+  };
+  pond(bx(walls.minX - 9), by(walls.minZ + 15));
+  for (let i = 0; i < 46; i += 1) {
+    const gx = minX + ((i * 7.31) % (maxX - minX));
+    const gz = minZ + ((i * 4.73) % (maxZ - minZ));
+    const nearHouse = gx > walls.minX - 4.4 && gx < walls.maxX + 4.4 && gz > walls.minZ - 4.4;
+    const onRoad = gz > walls.maxZ - 1 && gz < roadZ0 + ROAD_H + 3.4;
+    const inPond = Math.hypot((gx - walls.minX + 9) / 3.6, (gz - walls.minZ - 15) / 2.6) < 1;
+    if (nearHouse || onRoad || inPond || !inFrame(bx(gx), by(gz))) continue;
+    if (i % 3 === 0) flowers(bx(gx), by(gz), i);
+    else tree(bx(gx), by(gz), 8 + (i % 4), i);
+  }
+  /**
+   * Cảnh bên ngoài khung, xếp cạnh nhau tới hết màn hình: hàng ngang với tòa nhà có đường chạy tiếp, các hàng khác là công viên.
+   * Mỗi loại hai kiểu xen kẽ cho đỡ lặp. Vẽ một lần lúc mở.
+   */
+  const outside = [0, 1, 2, 3].map((kind) => {
+    const cell = newCanvas(baseW, baseH);
+    const street = kind < 2;
+    pen = cell.g;
+    grass();
+    if (street) {
+      road();
+      car((kind ? 0.62 : 0.2) * baseW, by(roadZ0) + (kind ? 36 : 5), 30, kind ? '#8c7ae6' : '#f0a44b');
+      roadTrees();
+    }
+    const pondX = (kind % 2 ? 0.7 : 0.3) * baseW;
+    const pondY = (kind % 2 ? 0.3 : 0.45) * baseH;
+    if (kind !== 1) pond(pondX, pondY);
+    for (let i = 0; i < 64; i += 1) {
+      const x = ((i + 1) * 97.3 + kind * 41) % baseW;
+      const y = ((i + 1) * 61.7 + kind * 23) % baseH;
+      const onRoad = street && y > by(roadZ0) - 14 && y < by(roadZ0) + ROAD_H * U + 44;
+      if (onRoad || !inFrame(x, y) || Math.hypot((x - pondX) / 58, (y - pondY) / 40) < 1) continue;
+      if (i % 3 === 0) flowers(x, y, i);
+      else tree(x, y, 8 + (i % 4), i);
+    }
+    if (night) {
+      pen.globalCompositeOperation = 'multiply';
+      pen.fillStyle = NIGHT_TINT;
+      pen.fillRect(0, 0, baseW, baseH);
+    }
+    return cell.c;
+  });
+  pen = wg;
   // nền tòa nhà
   rect(wg, '#b9b2c0', bx(walls.minX) - 4, by(walls.minZ) - 4, (walls.maxX - walls.minX) * U + 8, (walls.maxZ - walls.minZ) * U + 8);
   fill(wg, S.floorTile('carpet', '#c9c2dc'), bx(walls.minX), by(walls.minZ), (walls.maxX - walls.minX) * U, (walls.maxZ - walls.minZ) * U);
@@ -333,16 +409,20 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   let dpr = Math.max(window.devicePixelRatio || 1, 1);
   const cam = { cx: baseW / 2, cy: baseH / 2, scale: 1 };
   let userMoved = false;
-  const fitScale = () => {
-    const w = Math.max(host.clientWidth, 1);
-    const h = Math.max(host.clientHeight, 1);
-    const fit = Math.min(w / baseW, h / baseH);
-    return Math.max(Math.floor(Math.min(fit, 6) * 20) / 20, 0.3); // làm tròn xuống theo bước 0,05 để pixel không bị méo nhiều
-  };
+  let minScale = ZOOMS[0]; // thu nhỏ tới khi tòa nhà chiếm chừng một phần ba màn hình là đủ
+  /** Khung ban đầu: tòa nhà vừa khít phần màn hình không bị thanh menu và dock che. Màn hình hẹp thì phóng vào khu bàn làm việc. */
   const frameCamera = () => {
-    cam.scale = fitScale();
-    cam.cx = baseW / 2;
-    cam.cy = baseH / 2;
+    const inset = options.insets?.() ?? { top: 0, bottom: 0, left: 0 };
+    const w = Math.max(host.clientWidth - 24 - inset.left, 1);
+    const h = Math.max(host.clientHeight - inset.top - inset.bottom, 1);
+    const fit = Math.min(w / ((walls.maxX - walls.minX + 1.6) * U), h / ((walls.maxZ - walls.minZ + 1.6) * U));
+    minScale = ZOOMS.find((z) => z >= fit * 0.36) ?? 1;
+    cam.scale = Math.max(Math.floor(Math.min(fit, 6) * 20) / 20, 1);
+    const crowded = fit < 0.95 && layout.pods.length > 0;
+    const mid = (list: number[]) => (Math.min(...list) + Math.max(...list)) / 2;
+    cam.cx = crowded ? bx(mid(layout.pods.map((p) => p.x))) : bx((walls.minX + walls.maxX) / 2);
+    cam.cx -= inset.left / 2 / cam.scale;
+    cam.cy = (crowded ? by(mid(layout.pods.map((p) => p.z))) : by((walls.minZ + walls.maxZ) / 2)) + (inset.bottom - inset.top) / 2 / cam.scale;
   };
   const toBase = (cssX: number, cssY: number) => ({
     x: (cssX - host.clientWidth / 2) / cam.scale + cam.cx,
@@ -356,12 +436,11 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     library: '#f5a742', stairs: '#94a3b8', server: '#4cf08a', pantry: '#f0a44b', wc: '#6cc4c4', meeting1: '#5b9bd5', meeting2: '#5b9bd5',
     director: '#8c7ae6', focus: '#8c7ae6', owner: '#f2c14e', archive: '#94a3b8', lobby: '#6cc4c4',
   };
-  const top = (z: number) => z < 0;
   for (const tile of layout.tiles) {
     if (tile.kind !== 'room' || !roomDot[tile.id]) continue;
     const text = tile.label;
-    // nhãn nằm sát tường sau của phòng (dải trên) hoặc tường trước (dải dưới), giữa phòng theo chiều ngang
-    const z = tile.id === 'lobby' ? tile.z + 0.5 : top(tile.z) ? tile.z - tile.d / 2 + 1.0 : tile.z + tile.d / 2 - 1.0;
+      // nhãn nằm sát mép dưới của phòng, giữa phòng theo chiều ngang (chỗ ít đồ đạc và người nhất)
+    const z = tile.id === 'lobby' ? tile.z + 0.5 : tile.z + tile.d / 2 - 1.0;
     labels.push({ text, dot: roomDot[tile.id], x: bx(tile.x), y: by(z), room: tile.w * U, plain: true });
   }
   const rest = layout.rooms.find((r) => r.id === 'rest');
@@ -369,7 +448,6 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   for (const zone of layout.zones) {
     labels.push({ text: zone.name.replace(/^Team /, ''), dot: hexOf(TEAM_COLORS[zone.colorIndex % TEAM_COLORS.length]), x: bx(zone.x), y: by(zone.z + zone.d / 2 - 0.35), room: zone.w * U, zone: true });
   }
-  labels.push({ text: `Tầng ${layout.floor + 1}${layout.floorCount > 1 ? ` / ${layout.floorCount}` : ''}`, dot: '#8c7ae6', x: bx(walls.minX) + 44, y: by(walls.minZ) - 16, room: 999 });
 
   const armsOf = (action: Action, seated: boolean, t: number): Arms => {
     const flip = Math.floor(t * 7) % 2 === 0;
@@ -502,7 +580,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
 
     // Chủ ngồi ở bàn Chủ (tầng 1)
     if (hasOwner) {
-      drawPerson(bg, { look: ownerLook, heading: 0, arms: Math.floor(t * 6) % 2 === 0 ? 'typeA' : 'typeB', walking: false, seated: true, t }, bx(layout.owner.x), by(layout.owner.z));
+      drawPerson(bg, { look: ownerLook, heading: 0, arms: Math.floor(t * 6) % 2 === 0 ? 'typeA' : 'typeB', walking: false, seated: true, t, chair: '#f2c14e' }, bx(layout.owner.x), by(layout.owner.z));
     }
 
     // người, sắp theo chiều sâu (z) để người đứng sau không đè người đứng trước
@@ -516,15 +594,14 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       const py = by(a.z);
       const turn = action === 'look' ? Math.sin(t * 1.8 + a.phase) * 0.7 : 0;
       if (selected === a.spot.name) {
-        bg.strokeStyle = '#ffffff';
-        bg.lineWidth = 1;
-        bg.strokeRect(Math.round(px) - 9.5, Math.round(py) - 9.5, 19, 19);
+        ellipse(bg, '#ffffff', px, py + 7, 11, 5);
+        ellipse(bg, '#0a84ff', px, py + 7, 10, 4);
       }
-      drawPerson(bg, { look: v.look, heading: a.heading + turn, arms: armsOf(action, seated, t), walking: a.walking, seated, t: t + a.phase }, px, py);
+      drawPerson(bg, { look: v.look, heading: a.heading + turn, arms: armsOf(action, seated, t), walking: a.walking, seated, t: t + a.phase, chair: CHAIR_COLORS[a.spot.colorIndex % CHAIR_COLORS.length] }, px, py);
       if (a.view.overload && motion) {
         const ph = (t * 0.9 + a.phase) % 1;
-        rect(bg, '#7dd3fc', px + 7, py - 10 + ph * 8, 1, 2);
-        rect(bg, '#7dd3fc', px - 8, py - 8 + ((ph + 0.4) % 1) * 8, 1, 2);
+        rect(bg, '#7dd3fc', px + 9, py - 10 + ph * 8, 2, 2);
+        rect(bg, '#7dd3fc', px - 10, py - 8 + ((ph + 0.4) % 1) * 8, 2, 2);
       }
     }
 
@@ -561,7 +638,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     if (ownerWaiting > 0 && hasOwner) {
       const wave = 0.5 + 0.5 * Math.sin(t * 5);
       const ox = bx(layout.owner.x);
-      const oy = by(layout.owner.z) - 12;
+      const oy = by(layout.owner.z) - 20;
       bg.globalAlpha = 0.35 + 0.4 * wave;
       bg.drawImage(glow, ox - 24, oy - 24);
       bg.globalAlpha = 1;
@@ -573,7 +650,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     // ban đêm: nhuộm xanh tím cả cảnh rồi thắp đèn (màn hình, đèn bàn, đèn sàn)
     if (night) {
       bg.globalCompositeOperation = 'multiply';
-      bg.fillStyle = '#7a82c0';
+      bg.fillStyle = NIGHT_TINT;
       bg.fillRect(0, 0, baseW, baseH);
       bg.globalCompositeOperation = 'lighter';
       for (const l of lights) {
@@ -599,36 +676,62 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     const s = cam.scale * dpr;
     const ox = display.width / 2 - cam.cx * s;
     const oy = display.height / 2 - cam.cy * s;
-    g.drawImage(base, Math.round(ox), Math.round(oy), Math.round(baseW * s), Math.round(baseH * s));
+    // Cảnh bên ngoài: lót kín màn hình trước, khung có tòa nhà đè lên sau (ô giữa cũng lót để mép khung không hở khe).
+    const colX = (i: number) => Math.round(ox + i * baseW * s);
+    const rowY = (j: number) => Math.round(oy + j * baseH * s);
+    for (let j = Math.floor(-oy / (baseH * s)); rowY(j) < display.height; j += 1) {
+      for (let i = Math.floor(-ox / (baseW * s)); colX(i) < display.width; i += 1) {
+        g.drawImage(outside[(j === 0 ? 0 : 2) + ((i + j) & 1)], colX(i), rowY(j), colX(i + 1) - colX(i), rowY(j + 1) - rowY(j));
+      }
+    }
+    // Tỉ lệ lẻ mà phóng thẳng thì hạt pixel to nhỏ không đều: phóng nguyên lần phần đang thấy rồi mới thu về đúng cỡ.
+    const k = Math.ceil(s - 0.01);
+    if (Math.abs(k - s) < 0.02 || k < 2) g.drawImage(base, Math.round(ox), Math.round(oy), Math.round(baseW * s), Math.round(baseH * s));
+    else {
+      const sx = Math.max(Math.floor(-ox / s), 0);
+      const sy = Math.max(Math.floor(-oy / s), 0);
+      const sw = Math.min(Math.ceil(display.width / s) + 2, baseW - sx);
+      const sh = Math.min(Math.ceil(display.height / s) + 2, baseH - sy);
+      if (sw > 0 && sh > 0) {
+        if (zoomed.c.width !== sw * k || zoomed.c.height !== sh * k) {
+          zoomed.c.width = sw * k;
+          zoomed.c.height = sh * k;
+        }
+        zoomed.g.imageSmoothingEnabled = false;
+        zoomed.g.drawImage(base, sx, sy, sw, sh, 0, 0, sw * k, sh * k);
+        g.imageSmoothingEnabled = true;
+        g.drawImage(zoomed.c, ox + sx * s, oy + sy * s, sw * s, sh * s);
+        g.imageSmoothingEnabled = false;
+      }
+    }
 
     // ---- Nhãn (vẽ ở độ phân giải màn hình cho chữ sắc nét) ----
-    const font = `600 ${Math.round(11 * dpr)}px system-ui, "Segoe UI", sans-serif`;
+    const font = `600 ${Math.round(11 * dpr)}px ${UI_FONT}`;
     const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
     /** Vẽ một nhãn viên thuốc. `force` false thì bỏ qua nếu sẽ đè lên nhãn đã vẽ (nhãn phòng nhường nhãn người). */
     const pill = (text: string, dot: string | null, x: number, y: number, tone: 'dark' | 'light' | 'warn', force = true) => {
       g.font = font;
       const tw = g.measureText(text).width;
-      const h = 17 * dpr;
-      const w = tw + 14 * dpr + (dot ? 11 * dpr : 0);
+      const h = 19 * dpr;
+      const w = tw + 16 * dpr + (dot ? 11 * dpr : 0);
       const px = Math.round(x * dpr - w / 2);
       const py = Math.round(y * dpr - h / 2);
       const box = { x0: px - 2, y0: py - 1, x1: px + w + 2, y1: py + h + 1 };
       if (!force && placed.some((p) => box.x0 < p.x1 && box.x1 > p.x0 && box.y0 < p.y1 && box.y1 > p.y0)) return;
       placed.push(box);
-      g.fillStyle = tone === 'light' ? 'rgba(255,255,255,0.96)' : tone === 'warn' ? 'rgba(250,204,21,0.97)' : 'rgba(30,26,44,0.93)';
-      g.fillRect(px, py, w, h);
-      g.fillStyle = tone === 'light' ? 'rgba(0,0,0,0.22)' : 'rgba(255,255,255,0.2)';
-      g.fillRect(px, py, w, 1);
-      g.fillRect(px, py + h - 1, w, 1);
-      g.fillRect(px, py, 1, h);
-      g.fillRect(px + w - 1, py, 1, h);
-      let tx = px + 7 * dpr;
+      g.fillStyle = tone === 'light' ? 'rgba(255,255,255,0.96)' : tone === 'warn' ? '#ffd60a' : 'rgba(29,29,31,0.8)';
+      g.beginPath();
+      g.roundRect(px, py, w, h, h / 2);
+      g.fill();
+      let tx = px + 8 * dpr;
       if (dot) {
         g.fillStyle = dot;
-        g.fillRect(tx, py + h / 2 - 3 * dpr, 6 * dpr, 6 * dpr);
+        g.beginPath();
+        g.arc(tx + 3 * dpr, py + h / 2, 3.2 * dpr, 0, Math.PI * 2);
+        g.fill();
         tx += 11 * dpr;
       }
-      g.fillStyle = tone === 'dark' ? '#f4f1fa' : '#1c1730';
+      g.fillStyle = tone === 'dark' ? '#f5f5f7' : '#1d1d1f';
       g.textBaseline = 'middle';
       g.fillText(text, tx, py + h / 2 + 0.5 * dpr);
     };
@@ -637,21 +740,22 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     const small = cam.scale < 0.75;
     // Tên người trước (ưu tiên: đang chọn, cần bạn, lỗi, đang đi, còn lại). Hàng bàn phía nam quay mặt lên nên nhãn nằm DƯỚI đầu
     // (không đè lên bàn), mọi người khác nhãn nằm trên đầu.
-    const rank = (a: Actor) => (a.spot.name === selected ? 0 : a.view.needsYou || a.view.failed ? 1 : a.walking ? 2 : 3);
-    for (const v of [...visuals].sort((p, q) => rank(q.actor) - rank(p.actor))) {
+    // Người đang rảnh thì nhãn nhường chỗ: đè lên nhãn khác thì bỏ, thay vì chồng chữ lên nhau.
+    const rank = (a: Actor) => (a.spot.name === selected ? 0 : a.view.needsYou || a.view.failed ? 1 : a.view.status !== 'idle' ? 2 : 3);
+    for (const v of [...visuals].sort((p, q) => rank(p.actor) - rank(q.actor))) {
       const a = v.actor;
       if (sim.hidden(a)) continue;
       if (small && a.spot.name !== selected && !a.view.needsYou && !a.view.failed) continue;
       const below = sim.seated(a) && Math.abs(a.spot.facing) > 1;
       const head = toCss(bx(a.x), by(a.z));
-      const y = head.y + (below ? 20 : -20);
-      const step = below ? 19 : -19;
-      pill(a.spot.name, LAMP_HEX[lampOf(a.view)], head.x, y, 'dark');
+      const y = head.y + (below ? 10 * cam.scale + 12 : -headTop(sim.seated(a)) * cam.scale - 12);
+      const step = below ? 22 : -22;
+      pill(a.spot.name, LAMP_HEX[lampOf(a.view)], head.x, y, 'dark', rank(a) < 3);
       if (v.bubbleText) pill(v.bubbleText, null, head.x, y + step, a.view.needsYou || a.view.failed ? 'warn' : 'light');
     }
     /** Nhãn phòng dạng chữ trơn (như ghi chú trên bản vẽ mặt bằng). */
     const plain = (text: string, x: number, y: number) => {
-      g.font = `700 ${Math.round(10 * dpr)}px system-ui, "Segoe UI", sans-serif`;
+      g.font = `600 ${Math.round(11 * dpr)}px ${UI_FONT}`;
       const w = g.measureText(text).width;
       const h = 12 * dpr;
       const px = Math.round(x * dpr - w / 2);
@@ -662,9 +766,9 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       g.textBaseline = 'middle';
       g.lineJoin = 'round';
       g.lineWidth = 3 * dpr;
-      g.strokeStyle = 'rgba(255,255,255,0.88)';
+      g.strokeStyle = night ? 'rgba(20,20,34,0.75)' : 'rgba(255,255,255,0.88)';
       g.strokeText(text, px, py + h / 2);
-      g.fillStyle = '#2a2540';
+      g.fillStyle = night ? '#f5f5f7' : '#1d1d1f';
       g.fillText(text, px, py + h / 2);
     };
     /** Rút gọn nhãn cho vừa chỗ (ước lượng px mỗi chữ cộng phần đệm), thêm dấu … khi cắt. */
@@ -694,8 +798,8 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     for (const v of visuals) {
       const a = v.actor;
       if (sim.hidden(a)) continue;
-      const d = Math.hypot(p.x - bx(a.x), p.y - by(a.z));
-      if (d <= 10 && (!best || d < best.d)) best = { name: a.spot.name, d };
+      const d = Math.hypot(p.x - bx(a.x), p.y - by(a.z) + 3);
+      if (d <= 13 && (!best || d < best.d)) best = { name: a.spot.name, d };
       // bàn của người đó
       const dx = bx(a.spot.deskX);
       const dy = by(a.spot.deskZ);
@@ -718,6 +822,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
         userMoved = true;
         cam.cx = drag.cx - dxs / cam.scale;
         cam.cy = drag.cy - dys / cam.scale;
+        keepNear();
         invalidate();
       }
       return;
@@ -734,6 +839,11 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       options.onSelect(personAt(e.clientX - r.left, e.clientY - r.top));
     }
   };
+  /** Không cho kéo tòa nhà đi mất hút. */
+  const keepNear = () => {
+    cam.cx = Math.min(Math.max(cam.cx, 0), baseW);
+    cam.cy = Math.min(Math.max(cam.cy, 0), baseH);
+  };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const r = rectOf();
@@ -741,10 +851,11 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     let i = ZOOMS.findIndex((z) => z >= cam.scale - 1e-6);
     if (i < 0) i = ZOOMS.length - 1;
     i = Math.min(Math.max(i + (e.deltaY < 0 ? 1 : -1), 0), ZOOMS.length - 1);
-    cam.scale = ZOOMS[i];
+    cam.scale = Math.max(ZOOMS[i], minScale);
     const after = toBase(e.clientX - r.left, e.clientY - r.top);
     cam.cx += before.x - after.x;
     cam.cy += before.y - after.y;
+    keepNear();
     userMoved = true;
     invalidate();
   };
@@ -753,7 +864,9 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   display.addEventListener('pointerup', onUp);
   display.addEventListener('wheel', onWheel, { passive: false });
 
+  let glide: { from: typeof cam; to: typeof cam; t0: number } | null = null;
   const resize = () => {
+    glide = null;
     if (!userMoved) frameCamera();
     invalidate();
   };
@@ -765,6 +878,13 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   let frame = 0;
   const tick = (ts: number) => {
     frame = requestAnimationFrame(tick);
+    if (glide) {
+      const u = Math.min((ts - glide.t0) / 420, 1);
+      const e = 1 - (1 - u) ** 3;
+      for (const k of ['cx', 'cy', 'scale'] as const) cam[k] = glide.from[k] + (glide.to[k] - glide.from[k]) * e;
+      if (u >= 1 || userMoved) glide = null;
+      dirty = true;
+    }
     if (!busy && !dirty && ts < nextWake) return;
     if (!dirty && ts - last < FRAME_MS) return;
     last = ts;
@@ -792,6 +912,15 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   const clockTimer = setInterval(invalidate, 1000); // kim đồng hồ, đèn tủ máy, cá bơi chạy theo giờ thật
 
   return {
+    refit() {
+      if (userMoved) return;
+      const from = { ...cam };
+      frameCamera();
+      const to = { ...cam };
+      if (!motion) return invalidate();
+      Object.assign(cam, from);
+      glide = { from, to, t0: performance.now() };
+    },
     setViews(views) {
       sim.setViews(views);
       for (const v of visuals) v.bubbleText = bubbleOf(views[v.actor.spot.name] ?? IDLE_VIEW);
@@ -869,6 +998,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       display.removeEventListener('wheel', onWheel);
       display.remove();
       S.clearSpriteCache();
+      clearCharacterCache();
     },
   };
 }

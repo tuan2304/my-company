@@ -462,8 +462,8 @@ function buildFloor(
   // ---------- Hành lang giữa và khu nghỉ ----------
   addRoom('rest', 'Khu nghỉ', X0, -4, TOP_Z, MID_Z, 'wood', 0xe6c9a0);
   addRoom('hall', 'Hành lang', -4, X1, TOP_Z, MID_Z, 'wood', 0xe8d9c3);
-  rug('runner-h', 8, -2.25, 24, 2.2, 0x6a6c7a, 'dark');
-  if (ground) rug('runner-v', -0.5, 6.5, 2.2, 12.2, 0x6a6c7a, 'dark');
+  rug('runner-h', 8, -2.25, 24, 2.2, 0x5f86a8, 'dark');
+  if (ground) rug('runner-v', -0.5, 6.5, 2.2, 12.2, 0x5f86a8, 'dark');
 
   // ====================== Đồ đạc từng phòng ======================
   // ----- Thư viện: kệ sách sát tường bắc, một bàn đọc dài, kệ bên tường tây -----
@@ -574,7 +574,7 @@ function buildFloor(
 
     // Phòng họp lớn: bàn dài giữa thảm sẫm màu, màn hình trên tường tây
     ob('bigtable', 'meeting2-table', -7, 7.2, 1.5, 3.7, 0);
-    rug('runner-meeting2', -7, 7.2, 2.8, 9.6, 0x6a6c7a, 'dark');
+    rug('runner-meeting2', -7, 7.2, 2.8, 9.6, 0x5f86a8, 'dark');
     dec('tv', 'tv-meeting2', -10.84, 7.2, 1.45, Math.PI / 2, 2.0, 1.1, 0x20242f);
     dec('board', 'board-meeting2', -3.12, 7.2, 1.4, -Math.PI / 2, 1.8, 1.0, 0x5b9bd5);
     plant('plant-meeting2-a', -10.3, 12.2);
@@ -597,7 +597,7 @@ function buildFloor(
     ob('printer', 'archive-printer', -18, 12.35, 0.4, 0.3, 0);
     cabinetPoint = { x: -19.35, z: 3.2 };
     ob('bigtable', 'meeting2-table', -12.5, 7.2, 1.5, 3.7, 0);
-    rug('runner-meeting2', -12.5, 7.2, 2.8, 9.6, 0x6a6c7a, 'dark');
+    rug('runner-meeting2', -12.5, 7.2, 2.8, 9.6, 0x5f86a8, 'dark');
     dec('tv', 'tv-meeting2', -15.84, 7.2, 1.45, Math.PI / 2, 2.0, 1.1, 0x20242f);
     plant('plant-meeting2-a', -15.3, 12.2);
     plant('plant-meeting2-b', -9.7, 12.2);

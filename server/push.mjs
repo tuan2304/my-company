@@ -92,11 +92,13 @@ export class PushService {
    * @param {object} o.store  cơ sở dữ liệu
    * @param {object} o.auth   để kiểm phiên của thiết bị đăng ký từ xa còn hiệu lực không
    * @param {object} o.runner nguồn sự kiện (epic, job, state)
+   * @param {Store} [o.devices] sổ giữ các thiết bị đã đăng ký, dùng chung khi công ty có nhiều dự án (mặc định là `store`)
    * @param {Function} [o.send] hàm gửi thật (thay được khi kiểm thử)
    * @param {object} [o.requestOptions] tùy chọn thêm cho web-push (agent https, timeout...)
    */
-  constructor({ store, auth, runner, dataDir, subject, extraHosts = [], send = defaultSend, requestOptions = {}, clock = Date.now, log = () => {} }) {
+  constructor({ store, devices = store, auth, runner, dataDir, subject, extraHosts = [], send = defaultSend, requestOptions = {}, clock = Date.now, log = () => {} }) {
     this.store = store;
+    this.devices = devices;
     this.auth = auth;
     this.runner = runner;
     this.extraHosts = extraHosts.map((h) => String(h).toLowerCase());
@@ -107,7 +109,7 @@ export class PushService {
     this.subject = subject;
     const keys = loadVapidKeys(dataDir);
     this.vapid = { publicKey: keys.publicKey, privateKey: keys.privateKey };
-    if (keys.created) store.deleteAllPushSubscriptions();
+    if (keys.created) devices.deleteAllPushSubscriptions();
     this.sentAt = [];
     this.lastTestAt = 0;
     this.quotaPaused = false;
@@ -183,22 +185,22 @@ export class PushService {
   /** Đăng ký một thiết bị. `sessionHash` là phiên từ xa của thiết bị (null nếu đăng ký từ cổng chính trên chính máy này). */
   subscribe(sub, { sessionHash = null, agent = null } = {}) {
     const clean = validateSubscription(sub, this.extraHosts);
-    const existing = this.store.getPushSubscription(clean.endpoint);
-    if (!existing && this.store.countPushSubscriptions() >= MAX_SUBSCRIPTIONS) {
+    const existing = this.devices.getPushSubscription(clean.endpoint);
+    if (!existing && this.devices.countPushSubscriptions() >= MAX_SUBSCRIPTIONS) {
       throw new UserError(`Đã đăng ký đủ ${MAX_SUBSCRIPTIONS} thiết bị. Tắt thông báo ở một thiết bị cũ trước.`);
     }
-    this.store.savePushSubscription({ ...clean, sessionHash, agent: agent ? String(agent).slice(0, 200) : null, now: this.clock() });
-    return { count: this.store.countPushSubscriptions() };
+    this.devices.savePushSubscription({ ...clean, sessionHash, agent: agent ? String(agent).slice(0, 200) : null, now: this.clock() });
+    return { count: this.devices.countPushSubscriptions() };
   }
 
   unsubscribe(endpoint) {
     if (typeof endpoint !== 'string' || endpoint.length > MAX_ENDPOINT_LENGTH) return false;
-    return this.store.deletePushSubscription(endpoint);
+    return this.devices.deletePushSubscription(endpoint);
   }
 
   /** Thôi nhận thông báo cho mọi thiết bị của một phiên (khi đăng xuất). */
   dropSession(sessionHash) {
-    this.store.deletePushBySession(sessionHash);
+    this.devices.deletePushBySession(sessionHash);
   }
 
   /** Nút "Gửi thử": giới hạn mỗi 5 giây một lần để không bị dùng làm bom thông báo. */
@@ -236,11 +238,11 @@ export class PushService {
       ...this.requestOptions,
     };
     const result = { sent: 0, removed: 0, failed: 0, skipped: false };
-    const subs = this.store.listPushSubscriptions();
+    const subs = this.devices.listPushSubscriptions();
     await Promise.all(subs.map(async (sub) => {
       // Phiên từ xa đã đăng xuất / hết hạn / PIN đã đổi: gỡ luôn, không gửi.
       if (sub.session_hash && !this.auth.validateHash(sub.session_hash, { touch: false })) {
-        this.store.deletePushSubscription(sub.endpoint);
+        this.devices.deletePushSubscription(sub.endpoint);
         result.removed += 1;
         return;
       }
@@ -248,25 +250,25 @@ export class PushService {
       try {
         validateEndpoint(sub.endpoint, this.extraHosts);
       } catch {
-        this.store.deletePushSubscription(sub.endpoint);
+        this.devices.deletePushSubscription(sub.endpoint);
         result.removed += 1;
         return;
       }
       try {
         await this.send({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, options);
-        this.store.markPushResult(sub.endpoint, { ok: true, now: this.clock() });
+        this.devices.markPushResult(sub.endpoint, { ok: true, now: this.clock() });
         result.sent += 1;
       } catch (err) {
         const status = Number(err?.statusCode);
         if (status === 404 || status === 410) {
-          this.store.deletePushSubscription(sub.endpoint);
+          this.devices.deletePushSubscription(sub.endpoint);
           result.removed += 1;
           return;
         }
         result.failed += 1;
-        const fails = this.store.markPushResult(sub.endpoint, { ok: false, now: this.clock() });
+        const fails = this.devices.markPushResult(sub.endpoint, { ok: false, now: this.clock() });
         if (fails >= MAX_CONSECUTIVE_FAILURES) {
-          this.store.deletePushSubscription(sub.endpoint);
+          this.devices.deletePushSubscription(sub.endpoint);
           result.removed += 1;
         }
         this.log(`Gửi thông báo đẩy không được (${status || err?.code || 'lỗi'}).`);

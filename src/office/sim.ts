@@ -199,7 +199,7 @@ export class OfficeSim {
    */
   step(ts: number, now = Date.now()): boolean {
     // Khung hình chậm (máy yếu) thì đi bù, đường đi vẫn đi qua đúng các điểm đã kiểm chứng. Nhiều bên cùng bước một bộ mô phỏng
-    // (bộ vẽ đang mở và bộ đếm nền khi chuyển 2D/3D hay sang tầng khác) nên thời gian không bao giờ lùi.
+    // (bộ vẽ đang mở và bộ đếm nền khi sang tầng khác) nên thời gian không bao giờ lùi.
     const dt = this.last === 0 ? 0 : Math.min(Math.max((ts - this.last) / 1000, 0), 0.5);
     this.last = Math.max(ts, this.last);
     const breaking = this.onBreak(now);

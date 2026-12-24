@@ -2,7 +2,7 @@
 
 Tài liệu tham khảo đầy đủ cho từng tính năng. Phần giới thiệu, cách hoạt động tổng quan và hướng dẫn cài đặt nằm ở [README](../README.md).
 
-**Mục lục:** [Cách dùng từng bước](#cách-dùng-từng-bước) · [Cách hoạt động chi tiết](#cách-hoạt-động) · [Yêu cầu cho cả công ty](#yêu-cầu-cho-cả-công-ty) · [Văn phòng 3D](#văn-phòng-3d) · [Việc lớn cho một team](#việc-lớn-cho-một-team) · [Thi đấu skill](#thi-đấu-skill-so-sánh-hai-bộ-skill) · [Nhân viên hỏi nhau](#nhân-viên-hỏi-nhau) · [Mẫu việc và việc định kỳ](#mẫu-việc-và-việc-định-kỳ) · [Báo cáo tuần](#báo-cáo-tuần) · [Dùng từ xa bằng điện thoại](#dùng-từ-xa-bằng-điện-thoại-tailscale--pin) · [Thông báo](#thông-báo-khi-có-việc-chờ-bạn) · [Cấu hình](#cấu-hình) · [Skill từ GitHub](#skill-từ-github)
+**Mục lục:** [Cách dùng từng bước](#cách-dùng-từng-bước) · [Cách hoạt động chi tiết](#cách-hoạt-động) · [Yêu cầu cho cả công ty](#yêu-cầu-cho-cả-công-ty) · [Văn phòng](#văn-phòng) · [Việc lớn cho một team](#việc-lớn-cho-một-team) · [Thi đấu skill](#thi-đấu-skill-so-sánh-hai-bộ-skill) · [Nhân viên hỏi nhau](#nhân-viên-hỏi-nhau) · [Mẫu việc và việc định kỳ](#mẫu-việc-và-việc-định-kỳ) · [Báo cáo tuần](#báo-cáo-tuần) · [Dùng từ xa bằng điện thoại](#dùng-từ-xa-bằng-điện-thoại-tailscale--pin) · [Thông báo](#thông-báo-khi-có-việc-chờ-bạn) · [Cấu hình](#cấu-hình) · [Skill từ GitHub](#skill-từ-github)
 
 ## Cách dùng từng bước
 
@@ -10,7 +10,7 @@ Ví dụ: bạn muốn thêm tính năng đăng nhập bằng email.
 
 ### 1. Giao yêu cầu
 
-Tab **Công việc**, chọn **Yêu cầu cho công ty**. Điền tiêu đề, mô tả điều bạn muốn và tiêu chí hoàn thành, rồi bấm **Giao cho Giám đốc**. (Việc nhỏ chỉ cần một team hoặc một người thì chọn **Việc lớn cho 1 team** hoặc **Việc lẻ**; có thể bấm **Dùng mẫu có sẵn** để điền nhanh.)
+Bấm **Thêm công việc**, viết điều bạn muốn, rồi bấm **Giao cho Giám đốc** (hoặc `Ctrl+Enter`). Chỉ có một ô: tên yêu cầu, tiêu chí hoàn thành, chọn team và cỡ việc đều do Giám đốc lo. Mẫu có sẵn nằm ở **Mẫu & lịch**.
 
 ![Form giao yêu cầu](images/01-giao-viec.png)
 
@@ -22,11 +22,11 @@ Giám đốc đọc code, chốt hợp đồng chung (đường dẫn API, dữ 
 
 ### 3. Xem công ty làm việc
 
-Sang tab **Văn phòng**. Mỗi nhân viên chạy trong worktree và nhánh git riêng; trên màn hình bạn thấy ai đang đọc code, chạy lệnh, sửa file, chờ duyệt bài. Nút **3D | 2D** đổi kiểu vẽ. Bấm vào một người để xem việc của họ.
+Sang tab **Văn phòng**. Mỗi nhân viên chạy trong worktree và nhánh git riêng; trên màn hình bạn thấy ai đang đọc code, chạy lệnh, sửa file, chờ duyệt bài. Bấm vào một người để xem việc của họ.
 
-![Văn phòng 3D](images/03-van-phong-3d.png)
+![Văn phòng ban ngày](images/van-phong.png)
 
-![Văn phòng 2D](images/04-van-phong-2d.png)
+![Văn phòng ban đêm](images/04-van-phong-2d.png)
 
 Các tab khác cho cùng dữ liệu theo cách khác: **Bảng kanban**, **Tải của team**, **Nhật ký hội thoại** giữa các tầng.
 
@@ -101,7 +101,7 @@ Cách làm:
 - **Mỗi việc chỉ tự chuyển một lần** (mỗi nhánh xung đột một lần, tối đa ba lần cho một việc lớn/yêu cầu) để không tốn quá nhiều hạn mức Pro. Kỹ thuật viên cũng không cứu được thì việc mới vào "Cần bạn quyết"; khối xử lý lỗi ghi rõ "Kỹ thuật viên ... đã tiếp quản mà vẫn lỗi". Thông báo đẩy "việc bị lỗi" chỉ gửi khi việc thật sự về tay bạn.
 - Không chuyển: lỗi do máy hoặc cấu hình (không có lệnh claude, engine không hỗ trợ, nhân viên bị xóa), lượt của Trưởng nhóm/Giám đốc (đó là việc giao việc/đánh giá), Trưởng nhóm không kết luận được, việc thi đấu skill.
 - **Nút tay**: khối xử lý lỗi của việc có **Chuyển cho Kỹ thuật** (nhận lời dặn, bấm được cả khi đã chuyển một lần). Việc lớn/yêu cầu dừng vì xung đột có **Nhờ Kỹ thuật gỡ xung đột**.
-- **Bật/tắt**: nút **Kỹ thuật: tự cứu / Kỹ thuật: tắt** ở thanh trên cùng (hoặc biến môi trường `COMPANY_TECH_AUTO=0`). Tắt thì việc lỗi về thẳng tay bạn như trước, các nút tay vẫn dùng được.
+- **Bật/tắt**: menu **Công ty > Team Kỹ thuật tự cứu việc lỗi** ở thanh trên cùng (hoặc biến môi trường `COMPANY_TECH_AUTO=0`). Tắt thì việc lỗi về thẳng tay bạn như trước, các nút tay vẫn dùng được.
 
 #### Khi Trưởng nhóm hoặc Giám đốc bị lỗi
 
@@ -142,7 +142,7 @@ Ngoài hỏi Trưởng nhóm và đồng nghiệp, nhân viên có công cụ `a
 
 ### Yêu cầu cho cả công ty
 
-1. Bạn giao một **yêu cầu** (tab "Yêu cầu cho công ty"). **Giám đốc** (agent chỉ đọc) đọc code, chốt **hợp đồng chung** nếu yêu cầu cắt ngang nhiều team (đường dẫn API, dữ liệu vào ra, mã lỗi), rồi giao việc cho các team có trong cấu hình (xem bảng team bên dưới). Việc cần kết quả đã ghép của team khác (test tích hợp, rà soát bảo mật) khai `depends_on` các việc kia; việc thiết kế giao diện làm trước và việc Frontend khai `depends_on` nó.
+1. Bạn giao một **yêu cầu** (nút **Thêm công việc**). **Giám đốc** (agent chỉ đọc) đọc code, chốt **hợp đồng chung** nếu yêu cầu cắt ngang nhiều team (đường dẫn API, dữ liệu vào ra, mã lỗi), rồi giao việc cho các team có trong cấu hình (xem bảng team bên dưới). Việc cần kết quả đã ghép của team khác (test tích hợp, rà soát bảo mật) khai `depends_on` các việc kia; việc thiết kế giao diện làm trước và việc Frontend khai `depends_on` nó.
 2. **Điểm dừng 1: bạn duyệt kế hoạch.** Chưa duyệt thì chưa team nào làm gì. Từ chối kèm nhận xét thì Giám đốc lập lại (tối đa 2 lần).
 3. Backend và Frontend làm **song song** (mỗi team chạy như "việc lớn" bên dưới). Chất lượng bắt đầu sau, trên **mã đã ghép** của hai team kia.
 4. Kết quả của cả ba team được ghép vào `company/epic<số>`. Giám đốc đọc code, chạy lệnh test và báo cáo; có lỗi thì được giao **một đợt làm lại**.
@@ -163,11 +163,11 @@ Các team gửi kèm (mỗi team là thư mục trong `teams/`; thân tệp `tea
 
 Team Bảo mật dùng skill `differential-review` (Trail of Bits, giấy phép CC BY-SA 4.0, chỉ gồm tài liệu Markdown) và `sharp-edges`. Skill đó gợi ý dùng `git log`, `git blame`; hồ sơ dự án mặc định chỉ cho `git status` và `git diff`, nên muốn người rà soát xem được lịch sử git thì thêm `git log` và `git blame` vào `allowed_commands` trong `local/project.md` (chỉ đọc nên an toàn). Ba skill Trail of Bits còn lại trong kế hoạch ban đầu (`static-analysis`, `supply-chain-risk-auditor`, `insecure-defaults`) **không được nạp**: chúng cần CodeQL, Semgrep hoặc Python có mạng mà nhân viên không chạy được (hoặc không có SKILL.md để nạp).
 
-Giao diện còn có **bảng kanban** (lọc theo team, người), **bảng tải team**, **nhật ký hội thoại** giữa các tầng và **văn phòng 3D**.
+Giao diện còn có **bảng kanban** (lọc theo team, người), **bảng tải team**, **nhật ký hội thoại** giữa các tầng và **văn phòng pixel art**.
 
-### Văn phòng 3D
+### Văn phòng
 
-Mở tab "Văn phòng": kéo chuột để dịch chuyển, cuộn để phóng to, bấm vào một người để xem việc của họ. Nút **3D | 2D** ở đầu khung đổi giữa hai kiểu vẽ (nhớ lựa chọn trong trình duyệt; không có WebGL thì tự dùng 2D). **3D** là cảnh isometric trực giao (camera nhìn chéo từ góc trước phải, không xoay) với nhân vật chibi đầu to, đồ đạc bo tròn, bóng đổ mềm, ánh sáng ấm, và cả khu phố quanh tòa nhà (đường, vạch qua đường, xe, đèn giao thông, cây, nhà xa có cửa sổ sáng đèn ban đêm). **2D** là pixel art nhìn từ trên xuống, 16 px = 1 mét, phóng to không làm mờ, có ban đêm. Cả hai kiểu vẽ dùng chung một bộ mô phỏng nên ai ở đâu, đang làm gì đều giống hệt nhau. Sơ đồ là **một tầng văn phòng đủ chức năng**: **dải sau** là các phòng kính có cửa mở ra lối đi (Chủ, Phòng Giám đốc có bảng trắng, hai phòng họp, Thư viện, Phòng server, phòng Hồ sơ); **giữa** là không gian làm việc mở, mỗi team một khu thảm màu riêng, bàn xếp thành **cụm bốn bàn đối mặt nhau** (hàng bắc quay mặt về phía camera, hàng nam quay lưng), có bàn trống ở chỗ chưa có người, tấm ngăn thấp giữa hai hàng và góc họp có bảng trắng đứng, bàn tròn, cây xanh; **dải trước** là WC, pantry (quầy cà phê, tủ lạnh, bình nước), khu nghỉ có sofa, và sảnh lễ tân có cửa vào. Người đi bộ đi trên mạng lối đi (hai lối ngang và các lối dọc): từ chỗ ngồi đi ngược về phía lưng ghế ra lối đi, từ phòng đi qua cửa; không ai đi xuyên tường hay đụng bàn ghế. Sơ đồ lấy từ cấu hình team (`teams/`), nên thêm người hoặc thêm team thì khu tự co giãn. Vương miện vàng là Trưởng nhóm.
+Văn phòng là hình nền của cả giao diện: kéo chuột để dịch chuyển, cuộn để phóng to, bấm vào một người để xem việc của họ. Cảnh vẽ kiểu pixel art 2D, 16 px = 1 mét (`src/office/pixel.ts`, nhân vật ở `src/office/characters.ts`); giao diện sáng là ban ngày, giao diện tối là ban đêm có đèn. Các chức năng nằm ở dock phía dưới, trạng thái công ty ở thanh menu phía trên, việc cần bạn quyết hiện ở viên thuốc đen giữa thanh menu. Mỗi chức năng mở trong một cửa sổ riêng: kéo bằng thanh tiêu đề, đổi cỡ ở cạnh, ba nút tròn để đóng, thu xuống dock, phóng to; mở nhiều cửa sổ cùng lúc được và vị trí được nhớ lại. Sơ đồ là **một tầng văn phòng đủ chức năng**: **dải sau** là các phòng kính có cửa mở ra lối đi (Chủ, Phòng Giám đốc có bảng trắng, hai phòng họp, Thư viện, Phòng server, phòng Hồ sơ); **giữa** là không gian làm việc mở, mỗi team một khu thảm màu riêng, bàn xếp thành **cụm bốn bàn đối mặt nhau** (hàng bắc quay mặt về phía camera, hàng nam quay lưng), có bàn trống ở chỗ chưa có người, tấm ngăn thấp giữa hai hàng và góc họp có bảng trắng đứng, bàn tròn, cây xanh; **dải trước** là WC, pantry (quầy cà phê, tủ lạnh, bình nước), khu nghỉ có sofa, và sảnh lễ tân có cửa vào. Người đi bộ đi trên mạng lối đi (hai lối ngang và các lối dọc): từ chỗ ngồi đi ngược về phía lưng ghế ra lối đi, từ phòng đi qua cửa; không ai đi xuyên tường hay đụng bàn ghế. Sơ đồ lấy từ cấu hình team (`teams/`), nên thêm người hoặc thêm team thì khu tự co giãn. Vương miện vàng là Trưởng nhóm.
 
 Văn phòng phản ánh công việc thật, không cần mở bảng việc:
 
@@ -195,7 +195,7 @@ Văn phòng phản ánh công việc thật, không cần mở bảng việc:
 
 ### Việc lớn cho một team
 
-1. Bạn giao một **việc lớn** cho team (tab "Việc lớn cho team"). **Trưởng nhóm** (agent chỉ đọc) đọc code, xem tải của từng người rồi chia thành các việc con bằng công cụ `assign_to_member`.
+1. Giám đốc giao một **việc lớn** cho team (hoặc việc định kỳ dùng mẫu của team đó). **Trưởng nhóm** (agent chỉ đọc) đọc code, xem tải của từng người rồi chia thành các việc con bằng công cụ `assign_to_member`.
 2. Các nhân viên làm **song song**, mỗi người một nhánh riêng. Mỗi người tối đa 1 việc đang làm và 2 việc chờ; việc con phải khai `files` và không được chồng lấn nhau.
 3. Mỗi bài nộp được Trưởng nhóm **duyệt** (`approve`) hoặc **trả lại** (`reject` kèm nhận xét; nhân viên làm tiếp đúng phiên cũ). Tối đa 2 lần trả; quá thì việc con bị đánh dấu chưa đạt.
 4. Khi mọi việc con xong, các nhánh đã duyệt được **gộp** vào `company/job<số>`. Có xung đột hoặc việc con chưa đạt thì việc lớn ở trạng thái "Cần bạn xem". Không có gì được push.
@@ -204,7 +204,7 @@ Văn phòng phản ánh công việc thật, không cần mở bảng việc:
 
 Muốn biết bộ skill nào cho giao diện đẹp và dễ dùng hơn, hãy để hai người làm **cùng một việc** với hai bộ skill khác nhau rồi tự chọn. Giao từ trên xuống như mọi việc khác:
 
-1. Ở form **Việc lớn cho 1 team**, tick **Thi đấu skill** và điền hai bộ skill (mặc định A = `impeccable` + `ui-ux-pro-max`, B = `design-taste-frontend` + `ui-ux-pro-max`). Skill phải đã được duyệt trong `skills.lock`.
+1. Cửa sổ Thêm công việc không còn form này; chỉ mở thi đấu được qua API `POST /api/jobs`. Bật **Thi đấu skill** và điền hai bộ skill (mặc định A = `impeccable` + `ui-ux-pro-max`, B = `design-taste-frontend` + `ui-ux-pro-max`). Skill phải đã được duyệt trong `skills.lock`.
 2. Trưởng nhóm đọc code, chọn **hai** người còn chỗ và viết **một** đề bài bằng công cụ `assign_contest`. Công cụ này được miễn luật "không chồng lấn phạm vi" vì mỗi người làm trên nhánh riêng và chỉ một nhánh được gộp. Hệ thống tự gán ngẫu nhiên bộ skill cho từng người và cố định cùng một mức độ khó cho cả hai.
 3. Khi cả hai nộp, hệ thống (không phải nhân viên) chạy lệnh `preview` trong thư mục từng nhánh và chụp ảnh bằng Edge/Chrome không giao diện. Không có bước duyệt riêng từng bài.
 4. Trưởng nhóm hiện **Chờ bạn quyết**. **Bấm vào nhân vật Trưởng nhóm** để mở cửa sổ so sánh: hai ảnh (ẩn danh, thứ tự ngẫu nhiên, bấm để phóng to) và nút chọn. Chọn xong mới hiện tên người, bộ skill và báo cáo; nhánh được chọn đi vào **Đưa vào dự án** như mọi việc lớn, nhánh còn lại vẫn nằm trong nhánh riêng của nó.
@@ -231,7 +231,7 @@ Nhân viên đang làm việc có bốn công cụ hỏi (qua MCP của công ty
 - Câu hỏi và trả lời hiện trong nhật ký hội thoại và trong lịch sử của việc; báo cáo tuần đếm lượt trả lời riêng, không lẫn vào lượt của Trưởng nhóm.
 
 Hồ sơ dự án có thể khai `worktree_links: [node_modules]` để nối thư mục phụ thuộc của dự án vào mỗi worktree (mặc định là `node_modules`, không bị commit; trong đó chỉ đọc được, không sửa được), và `worktree_copies: [AGENTS.md]` để chép file bị gitignore mà nhân viên cần đọc vào worktree (không commit, không chép `.env*`).
-- **Độ khó tự động:** mặc định hệ thống tự đánh giá độ khó của việc (một lần gọi `haiku` nhỏ) rồi chọn model: Đơn giản dùng `haiku`, Bình thường theo vai trò, Khó dùng `opus`. Việc hết số lượt mà chưa xong thì tự nâng một bậc và làm tiếp. Bạn có thể ép một mức khi giao việc. Không có model `fable`.
+- **Độ khó tự động:** mặc định hệ thống tự đánh giá độ khó của việc (một lần gọi `haiku` nhỏ) rồi chọn model: Đơn giản dùng `haiku`, Bình thường theo vai trò (`sonnet`), Khó dùng `opus`. Giám đốc và Trưởng nhóm lập kế hoạch cũng được đánh giá như vậy (thấp nhất là `sonnet`); duyệt bài, kiểm tra kết quả và trả lời câu hỏi theo độ khó của việc gốc. Bảng chọn ở `server/levels.mjs`. Việc hết số lượt mà chưa xong thì tự nâng một bậc và làm tiếp. Bạn có thể ép một mức khi giao việc. Không có model `fable`.
 - Tối đa 6 agent chạy cùng lúc (`COMPANY_MAX_CONCURRENT`), mỗi nhân viên một việc một lúc.
 - **Hết hạn mức Pro:** việc đang dở được lưu, cả công ty nghỉ đến giờ hạn mức hồi (đọc từ sự kiện `rate_limit_event`), rồi tự làm tiếp bằng `--resume`. Không dùng API.
 - Máy chủ chỉ nghe ở `127.0.0.1` và từ chối yêu cầu có `Host` hoặc `Origin` lạ.
@@ -282,7 +282,7 @@ Có hai cách đặt, và chúng khác nhau ở chỗ công cụ của dự án 
 
 | Cách đặt | Ví dụ | Ghi chú |
 |---|---|---|
-| Ngang hàng với dự án (khuyến nghị cho dự án có tsconfig `include: ["**/*.ts"]`) | `D:\my-company` + `root: D:\du-an` trong `local/project.md` (hoặc `--project D:\du-an` mỗi lệnh) | Dự án không biết có my-company, không gì bị quét nhầm. Quên cả hai thì gốc thành `D:\` và `npm start` từ chối chạy |
+| Ngang hàng với dự án (khuyến nghị cho dự án có tsconfig `include: ["**/*.ts"]`) | `D:\my-company`, rồi bấm **Thêm thư mục** trên giao diện để chọn `D:\du-an` | Dự án không biết có my-company, không gì bị quét nhầm. Chưa chọn thì công ty vẫn mở nhưng chưa nhận việc |
 | Lồng trong dự án, tên có dấu chấm | `<dự án>\.my-company` | Mặc định của README. `tsc` bỏ qua thư mục ẩn khi gặp `**`; `eslint`/test thì tùy cấu hình |
 | Lồng trong dự án, tên không có dấu chấm | `<dự án>\my-company` | Dễ bị quét nhầm: phải thêm `my-company` vào exclude/ignore của dự án |
 
@@ -310,6 +310,22 @@ Cách xử lý:
 | `skills/library/` + `skills.lock` | Skill đã duyệt, kèm mã băm để phát hiện bị sửa |
 
 Biến môi trường: `OFFICE_PORT` (4310), `COMPANY_PUBLIC_HOST` (tên máy Tailscale, bật cổng từ xa), `COMPANY_REMOTE_PORT` (4311), `COMPANY_PUSH_HOSTS` (dịch vụ thông báo đẩy thêm, hiếm khi cần), `COMPANY_MAX_CONCURRENT` (6), `COMPANY_DATA_DIR`, `COMPANY_LOCAL_DIR`, `COMPANY_WORKTREES_DIR`, `COMPANY_PROJECT_ROOT`.
+
+## Skill bắt buộc
+
+Nhân viên **phải** dùng skill, không chỉ được khuyên dùng. Mỗi file vai trò trong `teams/` khai mục `required_skills`:
+
+```yaml
+required_skills:
+  start: [ponytail]      # phải gọi trước khi sửa file hay chạy lệnh
+  min: 2                 # tùy chọn: tổng số skill khác nhau phải gọi trước khi làm, nhân viên tự chọn cái hợp
+  finish: [verification-before-completion]   # phải gọi sau khi làm, trước khi nộp bài
+```
+
+- Hook `server/skill-gate.mjs` chặn thật: chưa gọi đủ `start`/`min` thì mọi thao tác sửa file và chạy lệnh bị từ chối (đọc file vẫn được); chưa gọi `finish` thì bị giữ lại, không nộp bài được. Giữ tối đa 2 lần, sau đó cho nộp nhưng ghi rõ vào bài để Trưởng nhóm xét.
+- Skill phải có trong `skills` của vai trò và đã duyệt. Skill không nạp được thì không bị ép (nhật ký việc có cảnh báo).
+- Antigravity (`agy`) không có chỗ chặn: nội dung skill bắt buộc được đưa thẳng vào lời nhắc.
+- Trưởng nhóm và Giám đốc không nạp skill nên không áp dụng. Bỏ mục `required_skills` thì vai trò đó trở lại như cũ.
 
 ## Skill từ GitHub
 

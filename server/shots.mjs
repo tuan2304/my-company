@@ -1,8 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { findBrowser, freePort, killTree } from './browser.mjs';
 import { sanitizedEnv } from './guard.mjs';
 
 /**
@@ -11,31 +11,7 @@ import { sanitizedEnv } from './guard.mjs';
  * đợi bản xem thử lên, chụp từng trang bằng Edge/Chrome không giao diện, rồi tắt toàn bộ tiến trình đã mở.
  */
 
-const BROWSER_CANDIDATES = [
-  process.env.COMPANY_BROWSER,
-  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-  '/usr/bin/microsoft-edge',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-].filter(Boolean);
-
-export function findBrowser() {
-  return BROWSER_CANDIDATES.find((p) => fs.existsSync(p)) ?? null;
-}
-
-export function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
+export { findBrowser, freePort };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -52,21 +28,6 @@ async function waitForUrl(url, timeoutMs, isAlive) {
     await sleep(500);
   }
   return false;
-}
-
-function killTree(child) {
-  if (!child.pid) return Promise.resolve();
-  if (process.platform === 'win32') {
-    return new Promise((resolve) => {
-      execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => resolve());
-    });
-  }
-  try {
-    process.kill(-child.pid, 'SIGKILL');
-  } catch {
-    child.kill('SIGKILL');
-  }
-  return Promise.resolve();
 }
 
 function runBrowser(browser, args, timeoutMs) {

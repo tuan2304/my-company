@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { UserError } from './errors.mjs';
+import { settledLevel } from './levels.mjs';
 import { findMember, workersOf } from './teams.mjs';
 import { readLock } from './skills.mjs';
 import { captureShots } from './shots.mjs';
@@ -105,7 +106,7 @@ export class Contests {
     if (!title || !description) throw toolError('Thiếu title hoặc description.');
     if (title.length > 180 || description.length > 20_000) throw toolError('title hoặc description quá dài.');
     // Cố định mức độ khó cho cả hai: để hệ thống tự đánh giá thì hai người có thể bị chọn model khác nhau, và cuộc thi mất công bằng.
-    const level = args.level && args.level !== 'auto' ? args.level : 'normal';
+    const level = args.level && args.level !== 'auto' ? args.level : settledLevel(planTask);
     if (!['easy', 'normal', 'hard'].includes(level)) throw toolError(`level "${level}" không hợp lệ.`);
     const files = checkScope(args.files, team);
 

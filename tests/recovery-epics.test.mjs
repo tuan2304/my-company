@@ -80,7 +80,7 @@ test('Giám đốc lập kế hoạch lỗi: yêu cầu "lỗi"; chọn Làm ti�
     assert.equal(before.diagnosis.code, 'plan_failed');
     assert.equal(before.diagnosis.recoverable, true);
     assert.match(before.diagnosis.title, /Giám đốc không lập được kế hoạch/);
-    assert.deepEqual(actions(before), ['continue', 'redo']);
+    assert.deepEqual(actions(before), ['continue', 'raise', 'redo']);
     assert.equal(before.diagnosis.recommended, 'continue');
     assert.ok(before.evidence.some((e) => e.kind === 'error'), 'có dòng nhật ký lỗi làm bằng chứng');
 
@@ -117,7 +117,7 @@ test('Giám đốc lập kế hoạch xong mà không giao việc nào: yêu c�
     const before = await info(ctx, epic.id);
     assert.equal(before.diagnosis.code, 'plan_empty');
     assert.match(before.diagnosis.title, /chưa giao việc nào/);
-    assert.deepEqual(actions(before), ['continue', 'redo']);
+    assert.deepEqual(actions(before), ['continue', 'raise', 'redo']);
 
     process.env.FAKE_DPLAN = oneJob();
     await recoverEpic(ctx.runner, epic.id, { action: 'redo', guidance: 'Giao việc cho team backend.' });
@@ -266,7 +266,7 @@ test('Trưởng nhóm lập kế hoạch lỗi trong việc lớn của yêu c�
     assert.equal(before.diagnosis.recoverable, true);
     assert.equal(before.diagnosis.reopensJob, job.id);
     assert.match(before.diagnosis.title, /Tiến trình Claude thoát/);
-    assert.deepEqual(before.diagnosis.options.map((o) => o.action), ['continue', 'redo']);
+    assert.deepEqual(before.diagnosis.options.map((o) => o.action), ['continue', 'raise', 'redo']);
     assert.match(before.diagnosis.options[0].hint, /Trưởng nhóm/, 'lời hướng dẫn nói về Trưởng nhóm, không phải nhân viên');
     assert.equal(before.work, null);
 
@@ -344,7 +344,7 @@ test('Giám đốc đánh giá chưa đạt: chủ có thể vẫn nhận kết 
     assert.equal(stuck.verdict, 'attention');
     const d = (await info(ctx, epic.id)).diagnosis;
     assert.equal(d.code, 'verdict_attention');
-    assert.match(d.cause, /Báo cáo của Giám đốc/);
+    assert.match(d.cause, /Giám đốc kết luận/);
     assert.deepEqual(d.options.map((o) => o.action), ['accept']);
     await assert.rejects(recoverEpic(ctx.runner, epic.id, { action: 'accept', guidance: 'x' }), /không nhận lời dặn/);
 
@@ -454,7 +454,7 @@ test('API: GET/POST /api/epics/:id/recovery|recover — kiểm tra nguồn, 400 
     const got = await request(port, { path: `${base}/recovery`, headers: { host: `localhost:${port}` } });
     assert.equal(got.status, 200);
     assert.equal(got.json.diagnosis.code, 'plan_failed');
-    assert.deepEqual(got.json.diagnosis.options.map((o) => o.action), ['continue', 'redo']);
+    assert.deepEqual(got.json.diagnosis.options.map((o) => o.action), ['continue', 'raise', 'redo']);
     assert.equal(got.json.work, null);
 
     assert.equal((await request(port, { path: '/api/epics/99999/recovery', headers: { host: `localhost:${port}` } })).status, 404);

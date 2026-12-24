@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { EPIC_STATUS_LABEL, formatAgo, JOB_STATUS_LABEL, STATUS_LABEL } from '@/lib/format';
+import { DONE_NOT_OK, EPIC_STATUS_LABEL, formatAgo, JOB_STATUS_LABEL, STATUS_LABEL } from '@/lib/format';
 import type { Epic, EpicStatus, Job, JobStatus, Task, TaskStatus } from '@/lib/types';
 import {
   defaultTab, groupWork, KIND_TAG, TAB_LABEL, tabOf, type NeedRef, type WorkItem, type WorkKind, type WorkTab,
@@ -66,6 +66,8 @@ export default function WorkPanel({ epics, jobs, tasks, needs, now, selected, se
   const [choice, setChoice] = useState<{ tab: WorkTab; forKey: string } | null>(null);
   const [shown, setShown] = useState<Record<string, number>>({});
 
+  // Yêu cầu bạn đã nhận dù Giám đốc đánh giá chưa đạt: đừng ghi trơn là "Hoàn thành".
+  const notOk = useMemo(() => new Set(epics.filter((e) => e.verdict === 'attention').map((e) => e.id)), [epics]);
   const groups = useMemo(() => groupWork({ epics, jobs, tasks, needs, now, query }), [epics, jobs, tasks, needs, now, query]);
   const all = useMemo(() => (query ? groupWork({ epics, jobs, tasks, needs, now }) : groups), [query, groups, epics, jobs, tasks, needs, now]);
 
@@ -148,7 +150,7 @@ export default function WorkPanel({ epics, jobs, tasks, needs, now, selected, se
                           </span>
                           <span className="witem-status">
                             <span>
-                              {statusText(item)}
+                              {item.kind === 'epic' && item.status === 'done' && notOk.has(item.id) ? <span className="witem-note">{DONE_NOT_OK}</span> : statusText(item)}
                               {item.note && <span className="witem-note"> · {item.note}</span>}
                             </span>
                             <span className="witem-time">{formatAgo(item.at, now)}</span>

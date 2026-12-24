@@ -3,29 +3,47 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
 import type { Epic } from '@/lib/types';
-import TemplatePicker from './TemplatePicker';
+import LinkHint from './LinkHint';
 
 interface Props {
   disabled: boolean;
   onCreated: (epic: Epic) => void;
 }
 
+const DRAFT = 'my-company.draft';
+const readDraft = () => {
+  try {
+    return localStorage.getItem(DRAFT) ?? '';
+  } catch {
+    return '';
+  }
+};
+
+/** Giao việc bằng một ô duy nhất: bạn viết điều muốn có, Giám đốc tự đặt tên, đặt tiêu chí, chọn team và chia việc. */
 export default function EpicForm({ disabled, onCreated }: Props) {
-  const [title, setTitle] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const [acceptance, setAcceptance] = useState('');
+  // Cửa sổ chỉ mở sau khi bấm nút nên luôn chạy ở trình duyệt; lỡ đóng cửa sổ thì phần đang viết vẫn còn.
+  const [prompt, setPrompt] = useState(readDraft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  function write(text: string) {
+    setPrompt(text);
+    try {
+      if (text) localStorage.setItem(DRAFT, text);
+      else localStorage.removeItem(DRAFT);
+    } catch {
+      // trình duyệt chặn lưu: chỉ mất bản nháp khi đóng cửa sổ
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy || disabled || !prompt.trim()) return;
     setBusy(true);
     setError(null);
     try {
-      const { epic } = await api<{ epic: Epic }>('/api/epics', { method: 'POST', body: { title, prompt, acceptance } });
-      setTitle('');
-      setPrompt('');
-      setAcceptance('');
+      const { epic } = await api<{ epic: Epic }>('/api/epics', { method: 'POST', body: { prompt } });
+      write('');
       onCreated(epic);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không giao được yêu cầu.');
@@ -35,26 +53,26 @@ export default function EpicForm({ disabled, onCreated }: Props) {
   }
 
   return (
-    <form className="card form" onSubmit={submit}>
-      <h2>Giao yêu cầu cho cả công ty</h2>
-      <p className="muted">
-        Giám đốc đọc code, chốt hợp đồng chung và chia việc cho từng team (Backend, Frontend, Chất lượng, DevOps, Thiết kế, Bảo mật, Báo cáo; team nào có trong cấu hình thì nhận việc). Bạn duyệt kế hoạch trước khi các team bắt đầu, và duyệt kết quả cuối cùng.
-      </p>
-      <TemplatePicker kind="epic" onFill={(f) => { setTitle(f.title); setPrompt(f.prompt); setAcceptance(f.acceptance); }} />
+    <form className="form ask" onSubmit={submit}>
       <label>
-        Tiêu đề
-        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Ví dụ: Đăng nhập bằng email" required />
-      </label>
-      <label>
-        Mô tả yêu cầu
-        <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={6} placeholder="Tính năng cần làm, ràng buộc, điều bạn muốn thấy khi xong." required />
-      </label>
-      <label>
-        Tiêu chí hoàn thành <span className="muted">(không bắt buộc)</span>
-        <textarea value={acceptance} onChange={(e) => setAcceptance(e.target.value)} rows={3} />
+        Bạn muốn làm gì?
+        <textarea
+          data-autofocus
+          value={prompt}
+          onChange={(e) => write(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit(); }}
+          rows={7}
+          maxLength={20000}
+          placeholder="Cứ viết như đang nhắn tin. Ví dụ: Nút thanh toán trên điện thoại bị che, sửa giúp tôi. Khách bấm vào phải thấy ngay mã QR."
+          required
+        />
+        <LinkHint text={prompt} />
       </label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button type="submit" disabled={busy || disabled}>{busy ? 'Đang giao...' : 'Giao cho Giám đốc'}</button>
+      <div className="ask-foot">
+        <p className="muted">Giám đốc lo phần còn lại và gửi kế hoạch cho bạn duyệt trước khi làm.</p>
+        <button type="submit" disabled={busy || disabled || !prompt.trim()}>{busy ? 'Đang giao...' : 'Giao cho Giám đốc'}</button>
+      </div>
     </form>
   );
 }

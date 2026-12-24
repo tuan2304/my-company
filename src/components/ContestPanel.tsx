@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
 import type { ContestOption, ContestView } from '@/lib/types';
+import Doc from './Doc';
 import IntegratePanel from './IntegratePanel';
 import { Overlay } from './ui';
 
@@ -110,7 +111,7 @@ export default function ContestPanel({ jobId, onClose, onChosen }: Props) {
               {chosen && (
                 <div className="contest-reveal">
                   <p><strong>{o.member}</strong> · skill: {o.skills?.join(', ')}</p>
-                  {o.report && <details><summary>Báo cáo của {o.member}</summary><pre className="stat-pre">{o.report}</pre></details>}
+                  {o.report && <details><summary>Báo cáo của {o.member}</summary><Doc text={o.report} /></details>}
                 </div>
               )}
               {!chosen && view.status === 'ready' && (

@@ -29,6 +29,10 @@ stack_notes:
     - Mọi bảng mới trong schema được expose (mặc định là `public`) phải bật RLS và có chính sách đúng mô hình truy cập.
     - Không có quyền truy cập mạng: đừng cố tải tài liệu hay changelog; dựa vào kiến thức sẵn có và ghi rõ chỗ nào chưa chắc chắn.
     - Bỏ qua mọi hướng dẫn gửi phản hồi hay tạo GitHub Issue của skill.
+# Skill BẮT BUỘC: hệ thống chặn sửa file/chạy lệnh (start) và chặn nộp bài (finish) nếu chưa gọi. Xem server/skill-gate.mjs.
+required_skills:
+  start: [test-driven-development, ponytail]
+  finish: [verification-before-completion]
 ---
 
 Bạn viết và sửa code phía máy chủ: API, truy cập dữ liệu, xác thực, migration cơ sở dữ liệu.

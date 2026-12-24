@@ -1,6 +1,6 @@
 /**
  * Dụng cụ pixel art dùng chung cho bản 2D: màu, canvas nhỏ và hoa văn sàn (ô lặp lại), vẽ bằng mã (không cần tệp ảnh).
- * 16 px = 1 mét. Đồ đạc và nhân vật nhìn từ trên xuống nằm ở topdown.ts.
+ * 16 px = 1 mét. Đồ đạc nằm ở topdown.ts, nhân vật ở characters.ts.
  */
 
 export type C2D = CanvasRenderingContext2D;

@@ -146,7 +146,7 @@ export async function runDoctor(cfg) {
   }
 
   try {
-    const teams = loadTeams({ teamsDir: cfg.teamsDir, localTeamsDir: path.join(cfg.localDir, 'teams') });
+    const teams = loadTeams({ teamsDir: cfg.teamsDir, localTeamsDir: path.join(cfg.sharedLocalDir ?? cfg.localDir, 'teams') });
     const people = teams.reduce((n, t) => n + t.members.length, 0);
     checks.push(result('teams', teams.length ? 'ok' : 'warn', `${teams.length} team, ${people} nhân viên`));
   } catch (err) {
@@ -165,7 +165,7 @@ export async function runDoctor(cfg) {
 
   try {
     const project = loadProject(cfg.localDir);
-    const teams = loadTeams({ teamsDir: cfg.teamsDir, localTeamsDir: path.join(cfg.localDir, 'teams') });
+    const teams = loadTeams({ teamsDir: cfg.teamsDir, localTeamsDir: path.join(cfg.sharedLocalDir ?? cfg.localDir, 'teams') });
     if (project) checks.push(...checkFolders(project, teams));
     checks.push(...checkRoleSkills({ teams, project, libraryDir: path.join(cfg.skillsDir, 'library'), lockFile: path.join(cfg.toolDir, 'skills.lock') }));
   } catch {
@@ -182,7 +182,7 @@ export async function runDoctor(cfg) {
 
   if (cfg.publicHost) {
     checks.push(
-      hasPin(cfg.dataDir)
+      hasPin(cfg.sharedDataDir ?? cfg.dataDir)
         ? result('remote', 'ok', `Truy cập từ xa bật: https://${cfg.publicHost} (cổng ${cfg.remotePort}, có PIN)`, `Tailscale phải trỏ vào cổng ${cfg.remotePort}, không phải ${cfg.port}: tailscale serve --bg ${cfg.remotePort}`)
         : result('remote', 'warn', 'Đã đặt tên máy từ xa nhưng CHƯA đặt PIN, nên từ xa chưa vào được', 'Chạy "npm run pin -- set".'),
     );

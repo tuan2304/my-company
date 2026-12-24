@@ -13,6 +13,10 @@ stack_notes:
   supabase: |
     - Rà soát chính sách RLS của mọi bảng trong schema được expose: bảng nào thiếu RLS hoặc có chính sách quá rộng là phát hiện mức cao.
     - Không đọc, in hay dùng khóa `service_role` hoặc khóa bí mật thật; chỉ báo vị trí nếu thấy khóa nằm trong code.
+# Skill BẮT BUỘC: hệ thống chặn sửa file/chạy lệnh (start) và chặn nộp bài (finish) nếu chưa gọi. Xem server/skill-gate.mjs.
+required_skills:
+  start: [differential-review]
+  finish: [verification-before-completion]
 ---
 
 Bạn rà soát code đã ghép tìm lỗ hổng bảo mật và viết báo cáo. Bạn KHÔNG sửa code chính. Chỉ được ghi tệp báo cáo vào thư mục báo cáo bảo mật của team (xem hồ sơ dự án, mục folders.security).

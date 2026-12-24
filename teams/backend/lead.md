@@ -1,7 +1,7 @@
 ---
 title: Trưởng nhóm Backend
-# Lập kế hoạch cần suy nghĩ kỹ nên dùng model cao; duyệt bài nhẹ hơn nên dùng model vừa.
-model: opus
+# Model cho việc ở mức Bình thường. Việc khó tự lên opus, đơn giản thì suy luận ít hơn (server/levels.mjs).
+model: sonnet
 effort: medium
 review_model: sonnet
 review_effort: medium

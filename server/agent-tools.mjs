@@ -7,7 +7,8 @@
  *   plan (Trưởng nhóm lập kế hoạch), review (Trưởng nhóm duyệt bài),
  *   dplan (Giám đốc lập kế hoạch), dreview (Giám đốc kiểm tra kết quả).
  * Nhân viên (kind work) chỉ có các công cụ hỏi (ask_lead, ask_colleague, call_meeting, ask_owner); bài nộp vẫn là báo cáo cuối của họ.
- * `run` nhận ctx = { jobs, epics, questions }, lượt làm việc (task) và tham số.
+ * view_page (mở và dùng thử trang web của dự án) có ở lượt làm việc và hai lượt duyệt, chỉ khi dự án là trang web (runner.toolsFor).
+ * `run` nhận ctx = { jobs, epics, questions, view }, lượt làm việc (task) và tham số.
  */
 
 export const TOOLS = {
@@ -61,7 +62,7 @@ export const TOOLS = {
         description: { type: 'string', description: 'Đề bài đầy đủ, dùng chung cho cả hai người. Không gợi ý phong cách thiết kế.' },
         acceptance: { type: 'string', description: 'Tiêu chí hoàn thành kiểm chứng được, dùng chung cho cả hai.' },
         files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'File hoặc thư mục mà cả hai cùng sửa.' },
-        level: { type: 'string', enum: ['easy', 'normal', 'hard'], description: 'Độ khó, áp cho cả hai để công bằng. Bỏ trống là normal.' },
+        level: { type: 'string', enum: ['easy', 'normal', 'hard'], description: 'Độ khó, áp cho cả hai để công bằng. Bỏ trống thì theo độ khó của việc lớn.' },
       },
       required: ['members', 'title', 'description', 'files'],
       additionalProperties: false,
@@ -156,6 +157,22 @@ export const TOOLS = {
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: (ctx, task) => ctx.epics.describeOverview(task),
   },
+  set_brief: {
+    kinds: ['dplan'],
+    description:
+      'Đặt tên ngắn và tiêu chí hoàn thành cho yêu cầu khi chủ chỉ viết mô tả. Gọi sau khi đọc code, trước khi giao việc cho team. ' +
+      'Viết bằng lời thường vì chủ sẽ đọc; bám đúng điều chủ muốn, không thêm tính năng mới.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Tên yêu cầu, tối đa 80 ký tự, ví dụ "Đăng nhập bằng email".' },
+        acceptance: { type: 'string', description: '2 đến 6 gạch đầu dòng, mỗi dòng là một điều kiểm tra được khi xong.' },
+      },
+      required: ['title', 'acceptance'],
+      additionalProperties: false,
+    },
+    run: (ctx, task, args) => ctx.epics.setBrief(task, args),
+  },
   set_contract: {
     kinds: ['dplan'],
     description:
@@ -198,13 +215,62 @@ export const TOOLS = {
       type: 'object',
       properties: {
         verdict: { type: 'string', enum: ['accept', 'attention'] },
-        report: { type: 'string', description: 'Báo cáo cho chủ bằng tiếng Việt: đã làm gì, team nào làm, kiểm chứng ra sao, còn gì dang dở.' },
+        conclusion: {
+          type: 'string',
+          description: '1 đến 3 câu cho CHỦ (người không đọc code): tính năng đã dùng được chưa, có nên đưa vào sản phẩm chưa, vì sao. Lời thường, không tên file, không lệnh, không số việc.',
+        },
+        results: {
+          type: 'array', items: { type: 'string' },
+          description: 'Chủ nhận được gì, mỗi ý một câu, nói theo điều người dùng thấy hoặc làm được. Ví dụ: "Khách xem lại, tải và xóa được các ảnh đã chụp trên máy đó."',
+        },
+        remaining: {
+          type: 'array', items: { type: 'string' },
+          description: 'Điều còn thiếu, lỗi, rủi ro, phần chưa thử được. Mỗi ý nói rõ hậu quả với người dùng. Ví dụ: "Chụp lại ngay sau khi lưu thì ảnh cũ trong lịch sử bị mất." Không có thì để mảng rỗng.',
+        },
+        next_steps: {
+          type: 'array', items: { type: 'string' },
+          description: 'Việc chủ cần quyết hoặc cần làm tiếp, theo thứ tự ưu tiên. Không có thì để mảng rỗng.',
+        },
+        report: { type: 'string', description: 'Chi tiết kỹ thuật (Markdown, giao diện gập lại): team nào làm gì, file nào, đã chạy lệnh/test gì và kết quả, nguyên nhân và cách sửa của từng lỗi.' },
       },
-      required: ['verdict', 'report'],
+      required: ['verdict', 'conclusion', 'results', 'remaining', 'next_steps', 'report'],
       additionalProperties: false,
     },
     run: (ctx, task, args) => ctx.epics.finish(task, args),
   },
+};
+
+TOOLS.view_page = {
+  kinds: ['work', 'review', 'dreview'],
+  description:
+    'Mở trang web của CHÍNH DỰ ÁN (đúng mã trong thư mục hiện tại, kể cả phần vừa sửa) trong trình duyệt riêng của công ty, thử bấm/nhập rồi chụp ảnh. ' +
+    'Trả về chữ, tiêu đề, nút bấm được, lỗi JavaScript, lỗi tải, tràn ngang và đường dẫn ảnh chụp để xem bằng Read. Không cần tự chạy dev server hay cài gì. ' +
+    'Lần đầu có thể mất tới một, hai phút. Gọi lại không có path thì tiếp tục ở trang đang mở. Không mở được trang ngoài dự án.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      path: { type: 'string', description: 'Đường dẫn trong trang, ví dụ "/" hoặc "/gio-hang?ma=1". Bỏ trống = ở lại trang đang mở.' },
+      size: { type: 'string', enum: ['desktop', 'tablet', 'mobile'], description: 'Cỡ màn hình: 1280, 820 hoặc 390 px. Mặc định desktop.' },
+      full_page: { type: 'boolean', description: 'true = chụp cả trang dài thay vì phần đang thấy.' },
+      steps: {
+        type: 'array',
+        maxItems: 15,
+        description: 'Thao tác làm lần lượt trước khi chụp. Dừng ở thao tác đầu tiên không làm được.',
+        items: {
+          type: 'object',
+          properties: {
+            action: { type: 'string', enum: ['click', 'hover', 'type', 'press', 'wait_text'] },
+            target: { type: 'string', description: 'Chữ trên nút, nhãn của ô nhập, hoặc CSS selector (bắt đầu bằng "#", "." hoặc "css=").' },
+            value: { type: 'string', description: 'type: chữ cần nhập (ô chọn: tên lựa chọn). press: tên phím (Enter, Tab, Escape, ArrowDown...). wait_text: chữ cần đợi hiện ra.' },
+          },
+          required: ['action'],
+          additionalProperties: false,
+        },
+      },
+    },
+    additionalProperties: false,
+  },
+  run: (ctx, task, args) => ctx.view(task, args),
 };
 
 export function toolsForKind(kind) {

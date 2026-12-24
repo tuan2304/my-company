@@ -3,11 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   formatClock, formatCountdown, formatDuration, formatTokens, KIND_LABEL, LEVEL_LABEL, STATUS_LABEL, TASK_KIND_LABEL,
+  LEVEL_BY,
 } from '@/lib/format';
 import { taskModelLabel } from '@/lib/engines';
 import { parseScopeDrift } from '@/lib/scope-drift';
 import type { EngineInfo, Task, TaskEvent } from '@/lib/types';
 import { isTechnicalEvent } from '@/lib/work-groups';
+import { plainText } from '@/lib/markdown';
+import Doc from './Doc';
 import FailurePanel from './FailurePanel';
 import IntegratePanel from './IntegratePanel';
 import OwnerQuestionPanel from './OwnerQuestionPanel';
@@ -156,7 +159,7 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
           {task.result ? (
             <section>
               <h3>Kết quả</h3>
-              <pre className="result">{task.result}</pre>
+              <Doc text={task.result} />
             </section>
           ) : (
             <p className="muted">{active ? 'Chưa có kết quả: việc còn đang chạy. Xem tiến độ ở thẻ Nhật ký.' : 'Không có kết quả.'}</p>
@@ -165,7 +168,7 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
             <IntegratePanel key={`${task.id}:${task.finished_at ?? 0}`} kind="task" id={task.id} />
           )}
           <dl className="meta">
-            <div><dt>Độ khó</dt><dd>{LEVEL_LABEL[task.level] ?? task.level}{task.level_source === 'user' ? ' (bạn chọn)' : ''}</dd></div>
+            <div><dt>Độ khó</dt><dd>{LEVEL_LABEL[task.level] ?? task.level}{task.level === 'auto' || (task.level_source === 'user' && (task.kind !== 'work' || task.job_id !== null)) ? '' : LEVEL_BY[task.level_source]}</dd></div>
             <div><dt>Lượt</dt><dd>{task.turns}</dd></div>
             <div><dt>Lần chạy</dt><dd>{task.attempts}</dd></div>
             {task.kind === 'work' && task.job_id !== null && <div><dt>Bị trả lại</dt><dd>{task.revisions} lần</dd></div>}
@@ -197,7 +200,7 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
               <li key={e.id} className={`kind-${e.kind}`}>
                 <time>{formatClock(e.ts)}</time>
                 <span className="kind">{KIND_LABEL[e.kind] ?? e.kind}</span>
-                <span className="text">{e.summary}</span>
+                <span className="text">{plainText(e.summary)}</span>
               </li>
             ))}
           </ol>

@@ -9,6 +9,10 @@ timeout_minutes: 60
 skills:
   - systematic-debugging
   - verification-before-completion
+# Skill BẮT BUỘC: hệ thống chặn sửa file/chạy lệnh (start) và chặn nộp bài (finish) nếu chưa gọi. Xem server/skill-gate.mjs.
+required_skills:
+  start: [systematic-debugging]
+  finish: [verification-before-completion]
 ---
 
 Bạn là Kỹ thuật viên. Bạn không nhận việc mới: bạn chỉ được gọi khi một việc của đồng nghiệp bị lỗi mà hệ thống đã tự cứu hết cách, hoặc khi gộp nhánh bị xung đột.

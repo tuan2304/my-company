@@ -9,6 +9,7 @@
  *                        dùng cho team chỉ ghi tài liệu) hoặc "readonly" (không sửa gì, dùng cho Trưởng nhóm)
  *   COMPANY_GUARD_LINKS  JSON mảng thư mục được NỐI từ dự án vào worktree (worktree_links, ví dụ ["node_modules"]). Đích thật
  *                        của chúng nằm ngoài worktree nên realpath sẽ "ra ngoài": trong đó chỉ được ĐỌC, không được sửa.
+ *   COMPANY_GUARD_READS  JSON mảng thư mục (đường dẫn tuyệt đối) ngoài thư mục làm việc được ĐỌC thêm: ảnh trang web chủ gửi tham khảo.
  *   COMPANY_GUARD_COMMANDS JSON mảng lệnh Bash được phép (allowed_commands của hồ sơ dự án), để duyệt lệnh ghép.
  * Giao thức: đọc JSON từ stdin, thoát với mã 2 và in lý do ra stderr để chặn công cụ. Với Bash, khi mọi phần của lệnh đều
  * nằm trong luật của công ty thì in JSON "permissionDecision: allow" ra stdout để Claude Code khỏi hỏi (chạy nền không ai trả lời).
@@ -90,7 +91,7 @@ function secretVerdict(segments) {
   return null;
 }
 
-export function decide({ toolName, toolInput, root, allow = [], mode = 'worker', links = [], commands = [] }) {
+export function decide({ toolName, toolInput, root, allow = [], mode = 'worker', links = [], commands = [], reads = [] }) {
   if (toolName === 'Bash') return decideBash({ command: toolInput?.command, root, allow, mode, links, commands });
   const raw = toolInput?.file_path ?? toolInput?.notebook_path ?? toolInput?.path;
   if (typeof raw !== 'string' || raw === '') return { allowed: true };
@@ -114,6 +115,9 @@ export function decide({ toolName, toolInput, root, allow = [], mode = 'worker',
       const segments = [clean, ...path.relative(linkReal, target).split(path.sep)].join('/').split('/').filter(Boolean);
       return secretVerdict(segments) ?? { allowed: true };
     }
+    const readable = !WRITE_TOOLS.has(toolName) && (Array.isArray(reads) ? reads : [])
+      .some((dir) => path.isAbsolute(dir) && !isOutside(path.relative(norm(realpathLoose(dir)), norm(target))));
+    if (readable) return secretVerdict(target.split(path.sep)) ?? { allowed: true };
     return { allowed: false, reason: `Không được truy cập file ngoài thư mục làm việc: ${raw}` };
   }
   const relPosix = path.relative(rootReal, target).split(path.sep).join('/');
@@ -371,12 +375,14 @@ async function main() {
   let allow = [];
   let links = [];
   let commands = [];
+  let reads = [];
   try {
     allow = JSON.parse(process.env.COMPANY_GUARD_ALLOW || '[]');
     links = JSON.parse(process.env.COMPANY_GUARD_LINKS || '[]');
     commands = JSON.parse(process.env.COMPANY_GUARD_COMMANDS || '[]');
+    reads = JSON.parse(process.env.COMPANY_GUARD_READS || '[]');
   } catch {
-    process.stderr.write('Cấu hình chặn file bị hỏng (COMPANY_GUARD_ALLOW / COMPANY_GUARD_LINKS / COMPANY_GUARD_COMMANDS).\n');
+    process.stderr.write('Cấu hình chặn file bị hỏng (COMPANY_GUARD_ALLOW / COMPANY_GUARD_LINKS / COMPANY_GUARD_COMMANDS / COMPANY_GUARD_READS).\n');
     process.exit(2);
   }
   try {
@@ -389,6 +395,7 @@ async function main() {
       mode: process.env.COMPANY_GUARD_MODE || 'worker',
       links,
       commands,
+      reads,
     });
     if (!verdict.allowed) {
       process.stderr.write(`${verdict.reason}\n`);

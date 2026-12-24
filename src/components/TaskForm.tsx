@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
 import { TIER_LABEL, engineLines, linkedEngines } from '@/lib/engines';
 import type { EngineInfo, TeamSummary, Task } from '@/lib/types';
+import LinkHint from './LinkHint';
 
 interface Props {
   teams: TeamSummary[];
@@ -18,7 +19,7 @@ type Level = 'auto' | 'easy' | 'normal' | 'hard';
 const LEVEL_OPTIONS: { value: Level; label: string }[] = [
   { value: 'auto', label: 'Tự động (khuyên dùng): hệ thống tự đánh giá độ khó' },
   { value: 'easy', label: 'Ép mức Đơn giản: model thấp (haiku), nhanh, đỡ tốn hạn mức' },
-  { value: 'normal', label: 'Ép mức Bình thường: theo model của vai trò' },
+  { value: 'normal', label: 'Ép mức Bình thường: model vừa (sonnet)' },
   { value: 'hard', label: 'Ép mức Khó: model cao (opus), tốn hạn mức hơn' },
 ];
 
@@ -68,7 +69,7 @@ export default function TaskForm({ teams, engines = [], disabled, onCreated }: P
         <select value={chosen} onChange={(e) => setMember(e.target.value)} disabled={members.length === 0}>
           {members.map((m) => (
             <option key={m.name} value={m.name}>
-              {m.name} · {m.title} · {m.team} ({m.model})
+              {m.name} · {m.title} · {m.team}
             </option>
           ))}
         </select>
@@ -88,15 +89,13 @@ export default function TaskForm({ teams, engines = [], disabled, onCreated }: P
             {linked.map((engine) => (
               <li key={engine.id}>
                 <span className="muted">{engine.label}</span>{' '}
-                {engine.capabilities.triage || level !== 'auto'
-                  ? tiers.map((tier, i) => (
-                    <span key={`${tier}-${i}`}>
-                      {i > 0 && ' · '}
-                      {tiers.length > 1 && <span className="muted">{TIER_LABEL[tier] ?? tier} </span>}
-                      <strong>{engineLines([engine], tier)[0]?.model}</strong>
-                    </span>
-                  ))
-                  : <span><span className="muted">Bình thường </span><strong>{engineLines([engine], chosenModel)[0]?.model}</strong> <span className="muted">(AI này không tự đánh giá độ khó)</span></span>}
+                {tiers.map((tier, i) => (
+                  <span key={`${tier}-${i}`}>
+                    {i > 0 && ' · '}
+                    {tiers.length > 1 && <span className="muted">{TIER_LABEL[tier] ?? tier} </span>}
+                    <strong>{engineLines([engine], tier)[0]?.model}</strong>
+                  </span>
+                ))}
               </li>
             ))}
           </ul>
@@ -109,6 +108,7 @@ export default function TaskForm({ teams, engines = [], disabled, onCreated }: P
       <label>
         Mô tả việc
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={5} placeholder="Việc cần làm, ở file nào, ràng buộc gì..." required />
+        <LinkHint text={prompt} />
       </label>
       <label>
         Tiêu chí hoàn thành <span className="muted">(không bắt buộc)</span>

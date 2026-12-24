@@ -20,7 +20,9 @@ const DENIED_TOOLS = /^(browser|open_browser|execute_browser|capture_browser|cli
 const WRITE_TOOLS = /(write|replace|edit|sed|patch|create|delete|remove|move|rename|append|insert|mkdir)/i;
 const PATH_KEY = /(path|file|dir|folder|uri|target|source|dest|cwd)/i;
 // Tham số chứa nội dung (không phải đường dẫn): "TargetContent" có chữ "target" nhưng là đoạn văn bản cần thay.
-const CONTENT_KEY = /(content|text|code|query|pattern|description|instruction|explanation|summary|diff|regex|glob|command)/i;
+// edit_file của agy mới là { Path, Target, Replacement }: "Target" là ĐOẠN CODE CŨ cần thay (lấy từ bản ghi hội thoại thật của
+// việc #414), không phải đường dẫn. Coi nó là đường dẫn thì mọi lần sửa file đều bị chặn nhầm ("Ngoài thư mục được phép...: const [thumb...").
+const CONTENT_KEY = /(content|text|code|query|pattern|description|instruction|explanation|summary|diff|regex|glob|command|replacement|^target$)/i;
 
 const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
 

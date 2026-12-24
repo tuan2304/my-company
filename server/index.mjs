@@ -1,7 +1,6 @@
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { toolsForKind } from './agent-tools.mjs';
 import { Auth, sessionCookie, sessionTokenFrom } from './auth.mjs';
 import { openDb } from './db.mjs';
 import { runDoctor } from './doctor.mjs';
@@ -12,6 +11,7 @@ import { inspectEpicFailure, recoverEpic } from './epic-recovery.mjs';
 import { inspectFailure, recoverTask } from './recovery.mjs';
 import { loginPage } from './login-page.mjs';
 import { loadProject } from './project.mjs';
+import { addProject, browse, checkFolder, listProjects, ProjectError, removeProject } from './projects.mjs';
 import { PushService } from './push.mjs';
 import { reportToMarkdown, weeklyReport } from './report.mjs';
 import { Runner, UserError } from './runner.mjs';
@@ -72,19 +72,31 @@ function readJson(req) {
   });
 }
 
+/** Chuẩn bị giao diện Next.js. Làm một lần rồi dùng lại khi chuyển dự án (máy chủ mở lại nhưng giao diện không phải nạp lại). */
+export async function prepareUi({ cfg, dev = false }) {
+  const { default: next } = await import('next');
+  const app = next({ dev, dir: cfg.toolDir, hostname: cfg.host, port: cfg.port });
+  await app.prepare();
+  return { handler: app.getRequestHandler(), upgrade: dev && typeof app.getUpgradeHandler === 'function' ? app.getUpgradeHandler() : null };
+}
+
 /**
  * Khởi động máy chủ điều phối. `withUi=false` bỏ qua phần Next.js (dùng khi kiểm thử).
+ * `ui`: giao diện đã chuẩn bị sẵn. `onOpenProject(id)`: chuyển sang dự án khác (server/company.mjs lo việc đóng và mở lại).
+ * `notice`: câu báo hiện trên giao diện, ví dụ vì sao không chuyển được dự án.
  * Máy chủ chỉ nghe ở 127.0.0.1 và từ chối yêu cầu có Host/Origin lạ để chặn trang web
  * bên ngoài lén giao việc cho agent (CSRF, DNS rebinding).
  */
-export async function startServer({ cfg, dev = false, withUi = true, uiHandler = null, log = console.log }) {
+export async function startServer({ cfg, dev = false, withUi = true, uiHandler = null, ui = null, onOpenProject = null, notice = null, log = console.log }) {
   ensureDirs(cfg);
   const store = openDb(path.join(cfg.dataDir, 'company.db'));
+  // Phiên đăng nhập và thiết bị nhận thông báo thuộc về công ty, không thuộc dự án nào: chuyển dự án không phải nhập lại PIN.
+  const sharedStore = cfg.sharedDataDir === cfg.dataDir ? store : openDb(path.join(cfg.sharedDataDir, 'company.db'));
 
   const config = { teams: [], project: null, error: null };
   const reload = () => {
     try {
-      config.teams = loadTeams({ teamsDir: cfg.teamsDir, localTeamsDir: path.join(cfg.localDir, 'teams') });
+      config.teams = loadTeams({ teamsDir: cfg.teamsDir, localTeamsDir: path.join(cfg.sharedLocalDir, 'teams') });
       config.project = loadProject(cfg.localDir);
       config.error = null;
     } catch (err) {
@@ -94,7 +106,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
   reload();
 
   const runner = new Runner({ cfg, store, getTeams: () => config.teams, getProject: () => config.project });
-  const templates = () => loadTemplates({ dir: cfg.templatesDir, localDir: path.join(cfg.localDir, 'templates') });
+  const templates = () => loadTemplates({ dir: cfg.templatesDir, localDir: path.join(cfg.sharedLocalDir, 'templates') });
   const scheduler = new Scheduler({
     store, runner, reload, log,
     getTemplates: () => templates().templates,
@@ -102,29 +114,23 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
   });
 
   // `uiHandler` chỉ dùng khi kiểm thử: thay cho Next.js để thử đường đi của cổng từ xa mà không cần build.
-  let nextHandler = uiHandler;
-  let nextUpgrade = null;
-  if (withUi) {
-    const { default: next } = await import('next');
-    const app = next({ dev, dir: cfg.toolDir, hostname: cfg.host, port: cfg.port });
-    await app.prepare();
-    nextHandler = app.getRequestHandler();
-    if (dev && typeof app.getUpgradeHandler === 'function') nextUpgrade = app.getUpgradeHandler();
-  }
+  const screen = ui ?? (withUi ? await prepareUi({ cfg, dev }) : null);
+  const nextHandler = screen?.handler ?? uiHandler;
+  const nextUpgrade = screen?.upgrade ?? null;
 
   let actualPort = cfg.port;
   const allowedHosts = () => new Set([`localhost:${actualPort}`, `127.0.0.1:${actualPort}`, `[::1]:${actualPort}`]);
   const allowedOrigins = () => new Set([...allowedHosts()].map((h) => `http://${h}`));
 
   // Cổng từ xa (chỉ khi đặt publicHost): luôn đòi PIN. Host/Origin phải đúng tên máy công khai, qua HTTPS của Tailscale.
-  const auth = new Auth({ dataDir: cfg.dataDir, store, clock: cfg.clock ?? Date.now });
+  const auth = new Auth({ dataDir: cfg.sharedDataDir, store: sharedStore, clock: cfg.clock ?? Date.now });
   const remoteOn = Boolean(cfg.publicHost);
   const remoteHosts = new Set([cfg.publicHost, `${cfg.publicHost}:443`]);
   const remoteOrigin = `https://${cfg.publicHost}`;
 
   // Thông báo đẩy tới điện thoại/trình duyệt đã đăng ký. `cfg.pushSend` chỉ dùng khi kiểm thử (thay cho gửi thật).
   const pushService = new PushService({
-    store, auth, runner, dataDir: cfg.dataDir, log,
+    store, devices: sharedStore, auth, runner, dataDir: cfg.sharedDataDir, log,
     subject: cfg.publicHost ? `https://${cfg.publicHost}` : 'https://localhost',
     extraHosts: cfg.pushHosts ?? [],
     send: cfg.pushSend,
@@ -218,7 +224,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       const taskId = runner.agentRuns.get(token);
       const agentTask = taskId ? store.getTask(taskId) : null;
       if (!agentTask) return sendJson(res, 401, { error: 'Mã thông báo không hợp lệ hoặc lượt làm việc đã kết thúc.' });
-      if (method === 'GET' && pathname === '/api/agent/tools') return sendJson(res, 200, { tools: toolsForKind(agentTask.kind) });
+      if (method === 'GET' && pathname === '/api/agent/tools') return sendJson(res, 200, { tools: runner.toolsFor(agentTask.kind) });
       if (method === 'POST' && pathname === '/api/agent/call') {
         const body = await readJson(req);
         const reply = await runner.callAgentTool(token, String(body.name ?? ''), body.arguments ?? {});
@@ -261,11 +267,76 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
           root: cfg.projectRoot,
           hasProfile: Boolean(config.project),
           stack: config.project?.stack ?? [],
+          id: cfg.projectId,
+          problem: cfg.projectProblem ?? null,
         },
+        notice,
         teams: summarizeTeams(config.teams),
         company: runner.snapshot(),
         configError: config.error,
+        desktop: Boolean(cfg.desktop) && !ctx.remote,
       });
+    }
+
+    // Mở như app thì máy chủ chạy ngầm, không có cửa sổ lệnh để bấm Ctrl+C. Chỉ tắt được từ chính máy này.
+    if (method === 'POST' && pathname === '/api/quit') {
+      if (ctx.remote || !cfg.desktop) return sendJson(res, 404, { error: 'Không có đường dẫn này.' });
+      sendJson(res, 200, { ok: true });
+      setTimeout(() => process.emit('SIGTERM'), 200);
+      return undefined;
+    }
+
+    // Dự án: danh sách, duyệt thư mục trên máy để chọn (thay cho gõ đường dẫn), thêm, mở, bỏ khỏi danh sách.
+    // Duyệt ổ đĩa và thêm dự án chỉ làm được trên chính máy này; từ xa chỉ xem và chuyển giữa các dự án đã thêm.
+    if (pathname === '/api/projects' || pathname.startsWith('/api/projects/') || pathname === '/api/folders') {
+      const local = () => {
+        if (ctx.remote) throw new UserError('Việc này chỉ làm được trên máy tính đang chạy công ty.');
+      };
+      try {
+        if (method === 'GET' && pathname === '/api/projects') return sendJson(res, 200, { projects: listProjects(cfg), canAdd: !ctx.remote });
+        if (method === 'GET' && pathname === '/api/folders') {
+          local();
+          return sendJson(res, 200, await browse(url.searchParams.get('path'), cfg.projectRootSource === 'parent' ? cfg.projectRoot : path.dirname(cfg.projectRoot)));
+        }
+        if (method === 'POST' && pathname === '/api/projects/check') {
+          local();
+          return sendJson(res, 200, { folder: await checkFolder((await readJson(req)).path, { toolDir: cfg.toolDir }) });
+        }
+        if (method === 'POST' && pathname === '/api/projects') {
+          local();
+          const body = await readJson(req);
+          return sendJson(res, 201, { project: await addProject(cfg, { path: body.path, initGit: body.initGit === true }) });
+        }
+        const match = pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9_-]*)\/(open|remove)$/);
+        if (method === 'POST' && match) {
+          const [, id, action] = match;
+          const project = listProjects(cfg).find((p) => p.id === id);
+          if (!project) throw new UserError('Dự án này không còn trong danh sách.');
+          if (action === 'remove') {
+            local();
+            removeProject(cfg, id);
+            return sendJson(res, 200, { projects: listProjects(cfg) });
+          }
+          if (project.current && !cfg.projectProblem) return sendJson(res, 200, { opening: false });
+          if (!onOpenProject) throw new UserError('Bản đang chạy không chuyển dự án được.');
+          if (project.missing) throw new UserError(`Không thấy thư mục ${project.root}. Có thể nó đã bị xóa hoặc đổi chỗ.`);
+          const found = await checkFolder(project.root, { toolDir: cfg.toolDir });
+          if (found.status === 'needs_git') throw new UserError('Dự án này chưa có git. Hãy thêm lại thư mục để tạo git.');
+          if (found.status === 'bad') throw new UserError(found.note);
+          const busy = runner.running.size;
+          if (busy > 0) throw new UserError(`${busy} nhân viên đang làm dở ở dự án hiện tại. Đợi họ xong (hoặc bấm Dừng hết) rồi hãy chuyển.`);
+          // Trả lời xong mới đóng máy chủ, để trình duyệt nhận được câu trả lời này.
+          res.once('finish', () => setTimeout(() => onOpenProject(id), 30));
+          return sendJson(res, 202, { opening: true });
+        }
+      } catch (err) {
+        throw err instanceof ProjectError ? new UserError(err.message) : err;
+      }
+    }
+
+    // Chưa có dự án dùng được thì không nhận việc: giao ra cũng chết ngay ở lượt đầu mà không rõ vì sao.
+    if (cfg.projectProblem && method === 'POST' && /^\/api\/(tasks|jobs|epics|templates|schedules)(\/|$)/.test(pathname)) {
+      throw new UserError('Công ty chưa có dự án để làm. Mở cửa sổ Dự án và thêm thư mục trước.');
     }
 
     // Các engine AI (Claude, Antigravity...): đã cài/đăng nhập chưa, model thật, đang bị chặn tới khi nào. Kết quả giữ 30 giây vì agy gọi mạng.
@@ -435,7 +506,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
     }
     if (method === 'GET' && pathname === '/api/feed') {
       const limit = Math.min(Number.parseInt(url.searchParams.get('limit') ?? '80', 10) || 80, 300);
-      return sendJson(res, 200, { events: store.recentFeed(['job', 'review', 'triage', 'escalate', 'quota', 'question', 'answer'], limit) });
+      return sendJson(res, 200, { events: store.recentFeed(['job', 'review', 'triage', 'escalate', 'quota', 'question', 'answer'], limit, { tools: url.searchParams.get('tools') !== '0' }) });
     }
 
     if (method === 'GET' && pathname === '/api/jobs') return sendJson(res, 200, { jobs: store.listJobs() });
@@ -653,8 +724,10 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       log(`Không mở được cổng từ xa ${cfg.remotePort}: ${err.message}. Truy cập từ xa chưa bật.`);
     }
   }
-  runner.start();
-  scheduler.start();
+  if (!cfg.projectProblem) {
+    runner.start();
+    scheduler.start();
+  }
 
   let closing = false;
   async function close() {
@@ -673,6 +746,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       });
     }
     store.close();
+    if (sharedStore !== store) sharedStore.close();
   }
 
   return { server, remoteServer, runner, store, scheduler, auth, pushService, port: actualPort, remotePort, url: `http://localhost:${actualPort}`, close, reload };

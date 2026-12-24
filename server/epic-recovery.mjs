@@ -1,5 +1,6 @@
 import { diagnose } from './diagnose.mjs';
 import { UserError } from './errors.mjs';
+import { conclusionText } from './owner-report.mjs';
 import { shorten } from './guard.mjs';
 import { canProceed, usableJobs } from './epics.mjs';
 import { applyLead, cleanGuidance, evidenceOf, factsFor, reopenParent } from './recovery.mjs';
@@ -102,7 +103,7 @@ async function analyze({ store, projectRoot, id }) {
   } else if (recoverable && code === 'verdict_attention') {
     copy = {
       title: 'Giám đốc đánh giá kết quả chưa đạt',
-      cause: `${epic.final_report ? `Báo cáo của Giám đốc: ${shorten(epic.final_report, 600)} ` : ''}Bạn có thể vẫn nhận kết quả này để tự duyệt, hoặc dừng ở đây.`,
+      cause: `${epic.final_report ? `Giám đốc kết luận: ${conclusionText(epic.final_report, 600)} ` : ''}Bạn có thể vẫn nhận kết quả này để tự duyệt, hoặc dừng ở đây.`,
     };
     if (epic.merge_branch) {
       options = [{

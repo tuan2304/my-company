@@ -27,7 +27,7 @@ test('loadTeams đọc đội hình thật của repo', () => {
   assert.deepEqual(workersOf(backend).map((m) => m.name), ['An', 'Bình', 'Hương', 'Khang', 'Nam'], 'Trưởng nhóm không tính là nhân viên làm việc');
   const lead = findMember(teams, 'minh');
   assert.equal(lead.isLead, true);
-  assert.deepEqual([lead.role.model, lead.role.review_model], ['opus', 'sonnet']);
+  assert.deepEqual([lead.role.model, lead.role.review_model], ['sonnet', 'sonnet']);
   assert.equal(backend.limits.max_revisions, 2);
   const found = findMember(teams, 'bình');
   assert.equal(found.isLead, false);

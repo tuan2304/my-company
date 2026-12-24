@@ -51,6 +51,11 @@ const COPY = {
     cause: 'Nhân viên báo xong và kể tên file đã sửa, nhưng nhánh của việc không có thay đổi nào. Thường do file được ghi ngoài thư mục làm việc, bị .gitignore bỏ qua, hoặc bị xóa lại trước khi nộp. Bài không được đưa cho Trưởng nhóm duyệt để khỏi duyệt nhầm bài rỗng.',
     recommended: 'continue',
   },
+  denied: {
+    title: 'Antigravity dừng vì chạy lệnh không được phép',
+    cause: 'Antigravity chạy nền tự từ chối mọi lệnh shell ngoài danh sách đã khai trong hồ sơ dự án, và dừng cả phiên ngay khi một lệnh bị từ chối. Hệ thống đã tự cho làm tiếp (có dặn tránh lệnh đó) mà nhân viên vẫn bị dừng. Có thể thêm lệnh cần dùng vào danh sách lệnh được phép, hoặc chuyển việc sang Claude Code.',
+    recommended: 'continue',
+  },
   rejected_final: {
     title: 'Bị Trưởng nhóm trả bài hết số lần cho phép',
     cause: 'Trưởng nhóm đã trả bài nhiều lần mà bài vẫn chưa đạt. Bạn quyết định: dặn thêm để nhân viên sửa, nhận bài như đang có, hoặc bỏ.',
@@ -74,6 +79,7 @@ export function inferCode(error) {
   if (/Quá thời gian cho phép/.test(text)) return 'timeout';
   if (/error_max_turns/.test(text)) return 'max_turns';
   if (/thoát bất thường/.test(text)) return 'crash';
+  if (/dừng phiên giữa chừng vì/.test(text)) return 'denied';
   if (/Không tìm thấy lệnh/.test(text)) return 'no_claude';
   if (/Không còn nhân viên/.test(text)) return 'no_member';
   if (/Bị trả bài quá/.test(text)) return 'rejected_final';

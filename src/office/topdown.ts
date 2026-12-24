@@ -1,9 +1,8 @@
 import type { Decor, Obstacle } from './layout';
-import type { Look } from './look';
 import { darken, lighten, U } from './sprites';
 
 /**
- * Bộ vẽ pixel art nhìn thẳng từ trên xuống (như một mặt bằng văn phòng): đồ đạc, bàn làm việc, nhân vật. Mọi hình đều
+ * Bộ vẽ pixel art nhìn thẳng từ trên xuống (như một mặt bằng văn phòng): đồ đạc, bàn làm việc (nhân vật ở characters.ts). Mọi hình đều
  * dựng bằng hình chữ nhật và hình tròn pixel (không làm mờ biên) nên phóng to nguyên bước vẫn sắc nét. 16 px = 1 mét.
  */
 
@@ -461,117 +460,3 @@ export function drawDecor(g: G, d: Decor, cx: number, cy: number) {
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Nhân vật nhìn từ trên
-// ---------------------------------------------------------------------------------------------------------------
-
-export type Arms = 'down' | 'forward' | 'typeA' | 'typeB' | 'upR' | 'upBoth' | 'cup' | 'head' | 'book' | 'talkA' | 'talkB';
-
-export interface PersonDraw {
-  look: Look;
-  /** Hướng nhìn (radian): 0 là xuống màn hình, π/2 sang phải. */
-  heading: number;
-  arms: Arms;
-  walking: boolean;
-  seated: boolean;
-  /** Pha bước chân (giây). */
-  t: number;
-}
-
-/**
- * Nhân vật nhìn từ trên: vai (viên thuốc màu áo), đầu có tóc ở phía sau và mặt ở phía trước, hai tay và (khi đi) hai bàn chân
- * thay nhau. Hướng được làm tròn theo bội của 45° để biên pixel vẫn cứng. (cx, cy) là tâm người.
- */
-export function drawPerson(g: G, p: PersonDraw, cx: number, cy: number) {
-  const snap = Math.round(p.heading / (Math.PI / 4)) * (Math.PI / 4);
-  const fx = Math.sin(snap);
-  const fy = Math.cos(snap);
-  const lx = fy; // vector ngang (sang tay phải của người nhìn từ trên xuống)
-  const ly = -fx;
-  const at = (u: number, v: number): [number, number] => [cx + lx * u + fx * v, cy + ly * u + fy * v];
-  const { look } = p;
-  const shirt = look.shirt;
-  const swing = p.walking ? Math.sin(p.t * 9) : 0;
-
-  // chân (chỉ hiện khi đi): hai mũi giày thò ra phía trước/sau thay nhau
-  if (p.walking) {
-    for (const s of [-1, 1]) {
-      const [x, y] = at(s * 2, swing * s * 3.2);
-      disc(g, darken(look.pants, 0.2), x, y, 1.6);
-    }
-  }
-  // bóng và vai
-  if (!p.seated) ellipse(g, 'rgba(30,20,50,0.25)', cx + 1, cy + 2, 6, 3);
-  for (const u of [-3.5, -1.5, 0.5, 2.5, 3.5]) {
-    const [x, y] = at(u, 0);
-    disc(g, darken(shirt, 0.35), x, y, 3.2);
-  }
-  for (const u of [-3, -1, 1, 3]) {
-    const [x, y] = at(u, 0);
-    disc(g, shirt, x, y, 2.7);
-  }
-  const [hx, hy] = at(-1.5, -0.5);
-  disc(g, lighten(shirt, 0.25), hx, hy, 1.4);
-  // tay
-  const hand = (u: number, v: number, c = look.skin) => {
-    const [x, y] = at(u, v);
-    disc(g, darken(shirt, 0.3), ...at(u * 0.8, v * 0.5), 1.6);
-    disc(g, c, x, y, 1.4);
-  };
-  const flip = Math.floor(p.t * 7) % 2 === 0;
-  switch (p.arms) {
-    case 'typeA': hand(-2.6, 4.2); hand(2.6, 5.2); break;
-    case 'typeB': hand(-2.6, 5.2); hand(2.6, 4.2); break;
-    case 'forward': hand(-2.6, 4.4); hand(2.6, 4.4); break;
-    case 'cup': {
-      hand(-4.6, 1.5);
-      hand(2.4, 4.4);
-      const [x, y] = at(2.4, 5.6);
-      disc(g, '#ffffff', x, y, 1.6);
-      disc(g, '#7a4b2a', x, y, 0.9);
-      break;
-    }
-    case 'book': {
-      hand(-2.5, 4.2);
-      hand(2.5, 4.2);
-      const [x, y] = at(0, 5);
-      rect(g, '#4a86d9', x - 3, y - 2, 6, 4);
-      rect(g, '#fffdf5', x - 2, y - 1, 4, 2);
-      break;
-    }
-    case 'upR': hand(-4.4, 1.2); hand(5.6, flip ? 2.5 : 0.5, look.skin); break;
-    case 'upBoth': hand(-6.2, flip ? 1.5 : -0.5); hand(6.2, flip ? 1.5 : -0.5); break;
-    case 'head': hand(-4.4, 1); hand(1.5, flip ? -0.5 : 0.5); break;
-    case 'talkA': hand(-4.2, 2.2); hand(4.4, 3.8); break;
-    case 'talkB': hand(-4.4, 3.6); hand(4.2, 1.8); break;
-    default: {
-      // tay buông (đi bộ thì vung ngược chiều với chân)
-      hand(-4.8, -swing * 2.4);
-      hand(4.8, swing * 2.4);
-    }
-  }
-  // đầu: tóc phía sau, mặt phía trước; mũ miện của Trưởng nhóm
-  const [bx, by] = at(0, -0.4);
-  disc(g, darken(look.hair, 0.15), bx, by, 3.7);
-  disc(g, look.hair, ...at(0, -0.8), 3.3);
-  const [fxp, fyp] = at(0, 1.1);
-  disc(g, look.skin, fxp, fyp, 2.6);
-  if (look.glasses) {
-    const [ax, ay] = at(-1.4, 1.9);
-    const [bx2, by2] = at(1.4, 1.9);
-    disc(g, '#2a2540', ax, ay, 0.8);
-    disc(g, '#2a2540', bx2, by2, 0.8);
-  }
-  if (look.crown) {
-    const [kx, ky] = at(0, -0.6);
-    rect(g, '#2a2540', kx - 2, ky - 1, 5, 4);
-    rect(g, '#facc15', kx - 1, ky, 3, 2);
-    rect(g, '#facc15', kx - 2, ky - 1, 1, 1);
-    rect(g, '#facc15', kx, ky - 1, 1, 1);
-    rect(g, '#facc15', kx + 2, ky - 1, 1, 1);
-  }
-  if (look.tie) {
-    const [tx, ty] = at(0, 2.6);
-    rect(g, '#d6313f', tx, ty, 1, 1);
-  }
-}

@@ -43,7 +43,7 @@ export default function TeamLoadPanel({ signature }: { signature: string }) {
               return (
                 <div key={w.name} className="worker">
                   <div className="meter-label">
-                    <span><strong>{w.name}</strong> · {w.title} · {w.model}</span>
+                    <span><strong>{w.name}</strong> · {w.title}</span>
                     <span>{used}/{w.cap} {w.free === 0 ? '· đầy' : `· còn ${w.free}`}</span>
                   </div>
                   <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>

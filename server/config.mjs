@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFrontmatterFile } from './frontmatter.mjs';
+import { MAIN, projectDirs, readRegistry } from './projects.mjs';
 
 export const TOOL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -69,12 +70,22 @@ export function describeProjectRootSource(source) {
     env: 'theo COMPANY_PROJECT_ROOT',
     profile: 'theo root: trong local/project.md',
     parent: 'mặc định: thư mục cha của công cụ',
+    picked: 'chọn trong cửa sổ Dự án',
   }[source] ?? source;
 }
 
-export function loadConfig({ projectRoot, overrides = {} } = {}) {
+/**
+ * `projectId`: mở một dự án trong danh sách (local/projects.json). Không đưa thì mở dự án dùng lần trước, trừ khi người chạy đã
+ * chỉ đích danh bằng --project hoặc COMPANY_PROJECT_ROOT.
+ */
+export function loadConfig({ projectRoot, projectId, overrides = {} } = {}) {
   const localDir = path.resolve(overrides.localDir || defaultLocalDir());
-  const picked = pickProjectRoot(projectRoot, localDir);
+  const dataDir = path.resolve(overrides.dataDir || process.env.COMPANY_DATA_DIR || path.join(TOOL_DIR, 'data'));
+  const main = pickProjectRoot(projectRoot, localDir);
+  const registry = readRegistry(localDir);
+  const wanted = projectId ?? (main.source === 'flag' || main.source === 'env' ? MAIN : registry.current);
+  const entry = registry.projects.find((p) => p.id === wanted);
+  const picked = entry ? { root: path.resolve(entry.root), source: 'picked' } : main;
   const root = picked.root;
   const projectName = path.basename(root);
   const cfg = {
@@ -84,6 +95,14 @@ export function loadConfig({ projectRoot, overrides = {} } = {}) {
     // hay "parent" (mặc định: thư mục cha của công cụ).
     projectRootSource: picked.source,
     projectName,
+    // Dự án đang mở, và dự án khai theo cách cũ (id "main"). Thư mục "shared" dùng chung cho mọi dự án: PIN, thiết bị nhận
+    // thông báo, team và mẫu riêng của bạn. localDir/dataDir bên dưới là của riêng dự án đang mở.
+    projectId: entry?.id ?? MAIN,
+    mainRoot: main.root,
+    mainRootSource: main.source,
+    explicitRoot: projectRoot,
+    sharedLocalDir: localDir,
+    sharedDataDir: dataDir,
     host: '127.0.0.1',
     port: intFromEnv('OFFICE_PORT', 4310),
     // Truy cập từ xa (giai đoạn 6E): cổng RIÊNG, luôn đòi PIN, chỉ nghe loopback. Tailscale trỏ vào cổng này
@@ -93,14 +112,13 @@ export function loadConfig({ projectRoot, overrides = {} } = {}) {
     remotePort: intFromEnv('COMPANY_REMOTE_PORT', 4311),
     // Thêm dịch vụ nhận thông báo đẩy ngoài danh sách có sẵn (tên máy, phân cách bằng dấu phẩy). Thường không cần.
     pushHosts: (process.env.COMPANY_PUSH_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
-    dataDir: path.resolve(process.env.COMPANY_DATA_DIR || path.join(TOOL_DIR, 'data')),
-    localDir: path.resolve(process.env.COMPANY_LOCAL_DIR || path.join(TOOL_DIR, 'local')),
     teamsDir: path.join(TOOL_DIR, 'teams'),
     templatesDir: path.join(TOOL_DIR, 'templates'),
     skillsDir: path.join(TOOL_DIR, 'skills'),
     worktreesDir: path.resolve(
       process.env.COMPANY_WORKTREES_DIR || path.join(path.dirname(root), `${projectName}-worktrees`),
     ),
+    desktop: process.env.COMPANY_DESKTOP === '1',
     maxConcurrent: intFromEnv('COMPANY_MAX_CONCURRENT', 6),
     // Dự phòng thêm sau giờ hạn mức hồi trước khi thử lại.
     quotaMarginMs: 30_000,
@@ -119,6 +137,9 @@ export function loadConfig({ projectRoot, overrides = {} } = {}) {
     // Dùng khi kiểm thử: chạy "node fake-agy.mjs" thay cho agy thật.
     agyArgsPrefix: [],
     ...overrides,
+    dataDir,
+    localDir,
+    ...(entry ? projectDirs({ localDir, dataDir }, entry.id) : {}),
   };
   // Các engine đã liên kết, theo thứ tự ưu tiên: hết hạn mức engine này thì chuyển sang engine kế (COMPANY_ENGINES="claude,agy").
   // Đặt riêng engine (ghi đè hoặc COMPANY_ENGINE) mà không đặt danh sách thì danh sách chỉ có engine đó.

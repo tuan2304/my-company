@@ -19,6 +19,7 @@ const DEFAULT_ROLE = {
   timeout_minutes: 20,
   skills: [],
   stack_skills: {},
+  required_skills: {},
 };
 
 function asList(value) {
@@ -76,6 +77,8 @@ function readTeam(teamDir, id) {
       max_turns: Number(meta.max_turns ?? DEFAULT_ROLE.max_turns),
       timeout_minutes: Number(meta.timeout_minutes ?? DEFAULT_ROLE.timeout_minutes),
       skills: asList(meta.skills),
+      // Skill BẮT BUỘC phải gọi: { start, min, finish } (xem skill-gate.mjs). Trống thì skill chỉ là lời dặn.
+      required_skills: meta.required_skills && typeof meta.required_skills === 'object' ? meta.required_skills : {},
       stack_skills: meta.stack_skills && typeof meta.stack_skills === 'object' ? meta.stack_skills : {},
       // Ghi chú chỉ nạp khi hồ sơ dự án có công nghệ khớp: công ty dùng nó để đè lên lời khuyên của skill bên ngoài.
       stack_notes: meta.stack_notes && typeof meta.stack_notes === 'object' ? meta.stack_notes : {},

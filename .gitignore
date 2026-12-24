@@ -13,3 +13,7 @@ KE-HOACH.md
 
 # Ảnh chụp thử ở thư mục gốc
 /undefined-*.png
+
+# Ảnh Claude gửi và cài đặt riêng của máy này
+/Claude outputs/
+.claude/settings.local.json

@@ -1,6 +1,6 @@
 'use client';
 
-import { formatClock, formatCountdown, windowLabel } from '@/lib/format';
+import { formatClock, formatCountdown, formatWhen, liveUsage, windowLabel } from '@/lib/format';
 import type { CompanyState } from '@/lib/types';
 
 export default function QuotaPanel({ company, now }: { company: CompanyState; now: number }) {
@@ -37,12 +37,13 @@ export default function QuotaPanel({ company, now }: { company: CompanyState; no
       {many && windows.length > 0 && <h4>Claude Code</h4>}
       {windows.length === 0 && !paused && <p className="muted">Chưa có số liệu hạn mức. Sẽ hiện sau lần chạy đầu tiên.</p>}
       {windows.map(([name, w]) => {
-        const pct = Math.round((w.utilization ?? 0) * 100);
+        const live = liveUsage(w, now);
+        const pct = Math.round((live?.used ?? 0) * 100);
         return (
           <div key={name} className="meter">
             <div className="meter-label">
               <span>{windowLabel(name)}</span>
-              <span>{pct}%{w.resetsAt ? ` · hồi ${formatClock(w.resetsAt)}` : ''}</span>
+              <span>{live?.reset ? 'Đã hồi, dùng lại được' : `${pct}%${w.resetsAt ? ` · hồi lúc ${formatWhen(w.resetsAt, now)}` : ''}`}</span>
             </div>
             <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
               <div className={`fill ${pct >= 90 ? 'hot' : pct >= 70 ? 'warm' : ''}`} style={{ width: `${Math.min(pct, 100)}%` }} />
@@ -50,6 +51,9 @@ export default function QuotaPanel({ company, now }: { company: CompanyState; no
           </div>
         );
       })}
+      {limit && windows.length > 0 && now > 0 && (
+        <p className="muted quota-note">Số đo lúc {formatWhen(limit.seenAt, now)}, lần gần nhất nhân viên làm việc. Bạn tự dùng Claude ở nơi khác thì ở đây chưa biết.</p>
+      )}
     </div>
   );
 }

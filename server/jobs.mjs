@@ -20,7 +20,7 @@ const WORK_OPEN = ['queued', 'running', 'paused_quota', 'submitted', 'waiting_an
 const LEAD_OPEN = ['queued', 'running', 'paused_quota'];
 export const JOB_TERMINAL = ['done', 'attention', 'failed', 'stopped'];
 /** Mã lỗi của việc con mà giao lại (người khác, phiên mới) có cơ may qua. Xem autoReassign. */
-const REASSIGNABLE = ['crash', 'error_result', 'internal', 'max_turns', 'timeout'];
+const REASSIGNABLE = ['crash', 'error_result', 'internal', 'max_turns', 'timeout', 'denied'];
 
 export class JobError extends Error {}
 
@@ -450,7 +450,7 @@ export class Jobs {
     }
 
     const task = this.r.createWork({
-      found, title, prompt: description, acceptance: String(args.acceptance ?? ''), level, jobId: job.id, files,
+      found, title, prompt: description, acceptance: String(args.acceptance ?? ''), level, levelBy: 'lead', jobId: job.id, files,
     });
     this.r.log(planTask.id, 'job', `Giao việc #${task.id} "${title}" cho ${member.name} (phạm vi: ${files.join(', ')}).`);
     this.r.schedule();
@@ -610,7 +610,7 @@ export class Jobs {
       status: 'queued', member, role: other ? other.role : task.role,
       error: null, failure_code: null, finished_at: null, resume_at: null,
       session_id: null, worktree: null, branch: null, changed_files: null, scope_drift: null, result: null, turns: 0,
-      auto_retries: 0, auto_continues: 0, partial: 0, reassigns: task.reassigns + 1, system_note: note,
+      auto_retries: 0, auto_continues: 0, denied_continues: 0, partial: 0, reassigns: task.reassigns + 1, system_note: note,
       start_from: draft > 0 ? oldBranch : null,
     });
     const how = draft > 0 ? `làm tiếp từ bài dở trên ${oldBranch}` : 'làm từ đầu';
@@ -908,7 +908,7 @@ export function buildLeadSystemPrompt({ member, team, role, project, kind }) {
         '- Trong mô tả việc con, kể đúng tên file cần đọc và cần sửa (lấy từ bản đồ file trong đề bài) để nhân viên khỏi dò thư mục.',
         '- Các việc con chạy SONG SONG, nên chúng phải độc lập: khai báo "files" (file hoặc thư mục sẽ sửa) và các việc con KHÔNG được chồng lấn nhau. Nếu việc B cần kết quả của việc A thì đừng chia thành hai việc, hãy giao cả hai cho cùng một người.',
         '- Mỗi việc con phải tự chứa đủ thông tin để làm mà không cần hỏi lại: file nào, hành vi mong muốn, ràng buộc, cách kiểm tra. Tiêu chí hoàn thành phải kiểm chứng được (ví dụ "npm test chạy qua và có test cho X").',
-        '- Có thể ghi "level": easy cho việc cơ học nhỏ, hard cho việc cần suy nghĩ sâu (thiết kế, schema, xác thực, lỗi khó). Không chắc thì bỏ trống để hệ thống tự đánh giá.',
+        '- "level" quyết định model của người nhận, nên chấm theo ĐÚNG việc con đó, không theo độ khó của cả việc lớn: easy cho việc cơ học nhỏ (đổi chữ, sửa một chỗ đã chỉ rõ, chạy test rồi báo lại); normal cho tính năng hay sửa lỗi rõ phạm vi, viết test, sửa CSS; hard chỉ khi thật sự phải suy nghĩ sâu (thiết kế API hoặc schema, xác thực, xử lý đồng thời, lỗi khó tìm nguyên nhân). Không chắc thì bỏ trống để hệ thống tự đánh giá.',
         '- Một việc nhỏ làm gọn được bởi một người thì giao một việc con, đừng chia vụn: mỗi lượt chạy đều tốn hạn mức.',
         '- Nếu một lần giao bị từ chối (người đó đủ việc, trùng phạm vi), đọc lý do và điều chỉnh. Đừng giao lặp lại cùng một việc.',
         '- Nếu mô tả việc có "Hợp đồng chung", đó chỉ là tham chiếu: nó mô tả cả phần của các team khác. Chỉ chia phần việc của team bạn; đừng giao việc thuộc team khác.',
@@ -923,6 +923,7 @@ export function buildLeadSystemPrompt({ member, team, role, project, kind }) {
         '- Đọc yêu cầu, tiêu chí, báo cáo và thay đổi (diff). Có thể đọc thêm file trong thư mục hiện tại (nhánh của nhân viên), dùng git diff, git log, git show, git status, và chạy lệnh test của dự án để tự kiểm chứng báo cáo.',
         '- Mỗi lần chỉ chạy MỘT lệnh Bash, không nối bằng &&, ; hay |, và không dùng cd (thư mục hiện tại đã là nhánh cần xem). Lệnh nối nhiều phần sẽ bị từ chối.',
         '- Kiểm tra: đúng yêu cầu và tiêu chí, có test cho phần mới, không sửa ngoài phạm vi, không lộ bí mật, bám quy ước của dự án, báo cáo trung thực (đã chạy test thật chưa).',
+        '- Bài có đổi giao diện: nếu bạn có công cụ view_page thì mở đúng trang bị đổi và xem ảnh, đừng duyệt giao diện chỉ bằng đọc code.',
         '- Kết luận bằng ĐÚNG MỘT lần gọi review_submission. approve nếu đạt. reject kèm nhận xét cụ thể và làm theo được, nêu từng điểm cần sửa.',
         '- Đừng trả bài vì sở thích cá nhân hay chuyện nhỏ không ảnh hưởng. Số lần được trả bài có hạn, nên chỉ trả khi thật sự chưa đạt.',
         '- Bạn không tự sửa code.',

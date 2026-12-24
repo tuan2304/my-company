@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { titleFrom } from '../server/epics.mjs';
 import { toolsForKind } from '../server/agent-tools.mjs';
 import { openDb } from '../server/db.mjs';
 import { startServer } from '../server/index.mjs';
@@ -95,6 +96,27 @@ test('lượt duyệt được chạy lệnh kiểm chứng của dự án (test
   }
 });
 
+test('model theo độ khó xuyên suốt một yêu cầu: khó thì mọi bước lên opus, dễ thì không bước nào dùng opus; độ khó chỉ đánh giá một lần cho mỗi việc', async () => {
+  for (const [level, models] of [['hard', { dplan: 'opus', plan: 'opus', work: 'opus', review: 'opus', dreview: 'opus' }], ['easy', { dplan: 'sonnet', plan: 'sonnet', work: 'haiku', review: 'sonnet', dreview: 'sonnet' }]]) {
+    // Trưởng nhóm không ghi level cho việc con: hệ thống tự đánh giá.
+    const plans = JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(teamPlans)).map(([team, items]) => [team, items.map((item) => ({ ...item, level: undefined }))])));
+    const ctx = await boot({ FAKE_DPLAN: dplan(), FAKE_PLANS: plans, FAKE_CLAUDE_TRIAGE: level });
+    try {
+      const epic = await newEpic(ctx);
+      await epicIn(ctx, epic.id, ['awaiting_plan']);
+      await ctx.runner.epics.approvePlan(epic.id);
+      await epicIn(ctx, epic.id, ['awaiting_result', 'attention', 'failed']);
+      const tasks = [...ctx.store.epicTasks(epic.id), ...ctx.store.epicJobs(epic.id).flatMap((j) => ctx.store.jobTasks(j.id))];
+      assert.deepEqual([...new Set(tasks.map((t) => t.kind))].sort(), ['dplan', 'dreview', 'plan', 'review', 'work']);
+      for (const t of tasks) assert.deepEqual([t.kind, t.level, t.model], [t.kind, level, models[t.kind]]);
+      assert.equal(ctx.calls().filter((c) => c.isTriage).length, tasks.filter((t) => ['dplan', 'plan', 'work'].includes(t.kind)).length, 'duyệt bài và kiểm tra không gọi đánh giá lại');
+    } finally {
+      delete process.env.FAKE_CLAUDE_TRIAGE;
+      await ctx.cleanup();
+    }
+  }
+});
+
 test('đường đi đầy đủ: Giám đốc lập kế hoạch + hợp đồng, chủ duyệt, Backend và Frontend song song, Chất lượng sau, ghép, Giám đốc kiểm tra, chủ duyệt', async () => {
   const ctx = await boot({ FAKE_DPLAN: dplan(), FAKE_PLANS: teamPlans, FAKE_WORK_DELAY_MS: '700' });
   try {
@@ -110,7 +132,7 @@ test('đường đi đầy đủ: Giám đốc lập kế hoạch + hợp đồn
     assert.deepEqual([api.status, ui.status, qa.status], ['draft', 'draft', 'waiting']);
     assert.deepEqual(JSON.parse(qa.depends_on), [api.id, ui.id]);
     assert.equal(ctx.store.jobTasks(api.id).length, 0, 'chưa duyệt thì Trưởng nhóm của team chưa chạy');
-    assert.equal(ctx.calls().length, 1, 'mới chỉ có lượt lập kế hoạch của Giám đốc');
+    assert.equal(ctx.calls().filter((c) => !c.isTriage).length, 1, 'mới chỉ có lượt lập kế hoạch của Giám đốc');
     await assert.rejects(ctx.runner.epics.approveResult(epic.id), /chờ duyệt kết quả/);
 
     // 2. Chủ duyệt kế hoạch: hai team không phụ thuộc chạy, team Chất lượng chờ.
@@ -152,11 +174,11 @@ test('đường đi đầy đủ: Giám đốc lập kế hoạch + hợp đồn
     await ctx.runner.epics.approveResult(epic.id);
     assert.equal(ctx.store.getEpic(epic.id).status, 'done');
 
-    // Model: Giám đốc lập kế hoạch bằng opus, kiểm tra bằng sonnet; Trưởng nhóm Backend opus, Frontend sonnet.
+    // Yêu cầu được đánh giá mức Bình thường nên Giám đốc và các Trưởng nhóm đều dùng sonnet.
     const dirTasks = ctx.store.epicTasks(epic.id);
-    assert.deepEqual(dirTasks.map((t) => [t.kind, t.member, t.model]), [['dplan', 'Hòa', 'opus'], ['dreview', 'Hòa', 'sonnet']]);
+    assert.deepEqual(dirTasks.map((t) => [t.kind, t.member, t.model]), [['dplan', 'Hòa', 'sonnet'], ['dreview', 'Hòa', 'sonnet']]);
     const leadModel = (teamId) => ctx.store.jobTasks(ctx.store.epicJobs(epic.id).find((j) => j.team === teamId).id).find((t) => t.kind === 'plan').model;
-    assert.deepEqual([leadModel('backend'), leadModel('frontend'), leadModel('quality')], ['opus', 'sonnet', 'sonnet']);
+    assert.deepEqual([leadModel('backend'), leadModel('frontend'), leadModel('quality')], ['sonnet', 'sonnet', 'sonnet']);
     // Giám đốc chỉ có công cụ đọc và công cụ của công ty; lượt kiểm tra được chạy lệnh test.
     const directorCalls = ctx.calls().filter((c) => flag(c, '--allowedTools')?.includes('mcp__company__create_team_job'));
     assert.equal(directorCalls.length, 2);
@@ -367,7 +389,6 @@ test('tạo yêu cầu: kiểm tra đầu vào, danh sách công cụ theo loạ
   const ctx = await boot();
   try {
     ctx.runner.setManualPause(true);
-    await assert.rejects(newEpic(ctx, { title: ' ' }), /Thiếu tiêu đề/);
     await assert.rejects(newEpic(ctx, { prompt: '' }), /Thiếu mô tả/);
     // Giám đốc không nhận việc lẻ và không phải đích giao việc của team.
     await assert.rejects(ctx.runner.submit({ title: 'x', prompt: 'y', member: 'Hòa', level: 'normal' }), /Trưởng nhóm/);
@@ -376,11 +397,11 @@ test('tạo yêu cầu: kiểm tra đầu vào, danh sách công cụ theo loạ
     await ctx.cleanup();
   }
   const names = (kind) => toolsForKind(kind).map((t) => t.name).sort();
-  assert.deepEqual(names('dplan'), ['create_team_job', 'get_company_overview', 'set_contract']);
-  assert.deepEqual(names('dreview'), ['create_team_job', 'finish_epic', 'get_company_overview']);
+  assert.deepEqual(names('dplan'), ['create_team_job', 'get_company_overview', 'set_brief', 'set_contract']);
+  assert.deepEqual(names('dreview'), ['create_team_job', 'finish_epic', 'get_company_overview', 'view_page']);
   assert.deepEqual(names('plan'), ['assign_contest', 'assign_to_member', 'get_team_workload']);
-  assert.deepEqual(names('review'), ['review_submission']);
-  assert.deepEqual(names('work'), ['ask_colleague', 'ask_lead', 'ask_owner', 'call_meeting']);
+  assert.deepEqual(names('review'), ['review_submission', 'view_page']);
+  assert.deepEqual(names('work'), ['ask_colleague', 'ask_lead', 'ask_owner', 'call_meeting', 'view_page']);
   assert.deepEqual(names('answer'), [], 'lượt trả lời không có công cụ MCP nào');
 });
 
@@ -392,7 +413,7 @@ test('API của yêu cầu, bảng tải team và nhật ký hội thoại', asy
     const post = (p, body = {}) => fetch(`${base}${p}`, { method: 'POST', headers, body: JSON.stringify(body) });
     const get = (p) => fetch(`${base}${p}`, { headers: { host: headers.host } });
 
-    const bad = await post('/api/epics', { title: '', prompt: 'x' });
+    const bad = await post('/api/epics', { title: 'x', prompt: ' ' });
     assert.equal(bad.status, 400);
     const created = await post('/api/epics', { title: 'Qua HTTP', prompt: 'Thêm đăng nhập', acceptance: 'test qua' });
     assert.equal(created.status, 201);
@@ -482,4 +503,39 @@ test('duyệt kết quả bị chặn khi nhánh gộp của yêu cầu không k
   } finally {
     await ctx.cleanup();
   }
+});
+
+test('chủ chỉ viết mô tả: Giám đốc đặt tên và tiêu chí trước khi được giao việc; chủ đã đặt tên thì giữ nguyên', async () => {
+  const brief = { title: 'Đăng nhập bằng email', acceptance: '- Đúng mật khẩu thì vào được\n- Sai thì báo lỗi rõ' };
+  const ctx = await boot({ FAKE_DPLAN: dplan({ brief }), FAKE_PLANS: teamPlans });
+  try {
+    const epic = await ctx.runner.epics.create({ prompt: 'cho khách đăng nhập bằng mail nha. Xem mẫu http://localhost/x' });
+    assert.equal(epic.title, 'Cho khách đăng nhập bằng mail nha', 'tên tạm lấy từ câu đầu');
+    const planned = await epicIn(ctx, epic.id, ['awaiting_plan', 'failed']);
+    assert.equal(planned.status, 'awaiting_plan', planned.error);
+    assert.deepEqual([planned.title, planned.acceptance], [brief.title, brief.acceptance]);
+    assert.equal(planned.prompt, epic.prompt, 'lời chủ giữ nguyên văn');
+    assert.equal(ctx.store.getTask(planned.plan_task_id).title, `Giám đốc lập kế hoạch: ${brief.title}`);
+    assert.equal(ctx.store.epicJobs(epic.id).length, 3);
+    assert.throws(() => ctx.runner.epics.setBrief({ id: 1, epic_id: epic.id }, brief), /đang lập kế hoạch/);
+  } finally {
+    await ctx.cleanup();
+  }
+
+  const lazy = await boot({ FAKE_DPLAN: dplan(), FAKE_PLANS: teamPlans });
+  try {
+    const epic = await lazy.runner.epics.create({ prompt: 'Làm trang liên hệ' });
+    await epicIn(lazy, epic.id, ['awaiting_plan', 'failed', 'done', 'attention']);
+    assert.equal(lazy.store.epicJobs(epic.id).length, 0, 'chưa đặt tiêu chí thì không giao được việc');
+    const named = await newEpic(lazy, { acceptance: 'x' });
+    assert.match(lazy.runner.epics.setBrief({ id: named.plan_task_id, epic_id: named.id }, brief), /giữ nguyên/);
+    await epicIn(lazy, named.id, ['awaiting_plan', 'failed']);
+  } finally {
+    await lazy.cleanup();
+  }
+
+  assert.equal(titleFrom('https://a.vn/x\n- sửa nút thanh toán'), 'Sửa nút thanh toán');
+  assert.equal(titleFrom('https://a.vn/x'), 'Yêu cầu mới');
+  assert.ok(titleFrom('làm '.repeat(60)).length <= 74);
+  assert.equal(titleFrom('3D cho trang chủ'), '3D cho trang chủ');
 });

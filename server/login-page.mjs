@@ -18,21 +18,21 @@ export function loginPage({ nonce, hasPin }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#2f6fed">
+<meta name="theme-color" content="#f5f5f7">
 <title>Đăng nhập · My Company</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style nonce="${nonce}">
-:root{color-scheme:light dark;--bg:#f6f7f9;--surface:#fff;--text:#1c2127;--muted:#5f6b7a;--border:#dde1e7;--accent:#2f6fed;--accent-text:#fff;--bad:#c62828}
-@media(prefers-color-scheme:dark){:root{--bg:#14171c;--surface:#1c2027;--text:#e6e9ee;--muted:#9aa4b2;--border:#2c323c;--accent:#6a9bff;--accent-text:#0e1116;--bad:#ff7b72}}
+:root{color-scheme:light dark;--bg:#f5f5f7;--surface:#fff;--text:#1d1d1f;--muted:#66666b;--border:#c9c9ce;--accent:#0071e3;--accent-text:#fff;--bad:#cf1f17}
+@media(prefers-color-scheme:dark){:root{--bg:#161617;--surface:#2c2c2e;--text:#f5f5f7;--muted:#a5a5ab;--border:#48484a;--accent:#0071e3;--accent-text:#fff;--bad:#ff7a70}}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
-main{width:100%;max-width:360px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:24px}
-h1{margin:0 0 4px;font-size:22px}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--text);font:16px/1.47 -apple-system,'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif}
+main{width:100%;max-width:360px;background:var(--surface);border-radius:22px;padding:28px 24px;box-shadow:0 12px 40px rgba(0,0,0,.12)}
+h1{margin:0 0 4px;font-size:26px;letter-spacing:-.02em}
 .sub{margin:0 0 20px;color:var(--muted);font-size:14px}
 label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
-input{width:100%;min-height:48px;padding:10px 12px;font-size:20px;letter-spacing:.2em;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)}
-button{margin-top:14px;width:100%;min-height:48px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-text);font-size:16px;font-weight:600}
+input{width:100%;min-height:48px;padding:10px 12px;font-size:20px;letter-spacing:.2em;border-radius:12px;border:1px solid var(--border);background:var(--bg);color:var(--text)}
+button{margin-top:14px;width:100%;min-height:48px;border:0;border-radius:999px;background:var(--accent);color:var(--accent-text);font-size:16px;font-weight:600}
 button[disabled]{opacity:.6}
 #msg{min-height:1.5em;margin:12px 0 0;color:var(--bad);font-size:14px}
 code{background:var(--bg);padding:1px 5px;border-radius:4px;font-size:13px}

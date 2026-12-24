@@ -4,9 +4,9 @@
 
 **Công ty ảo chạy bằng Claude Code: bạn giao việc, một đội nhân viên AI làm, bạn duyệt rồi mới lấy kết quả.**
 
-![My Company: văn phòng 3D đang làm việc](docs/images/van-phong-chay.gif)
+![My Company: văn phòng pixel art đang làm việc](docs/images/van-phong.png)
 
-*Văn phòng 3D chạy thật: nhân viên đi đọc code ở thư viện, vào phòng server chạy lệnh, giấy bay giữa các bàn khi việc được giao và nộp. (Ảnh chụp với Claude giả để minh họa mà không tốn hạn mức.)*
+*Văn phòng pixel art: nhân viên đi đọc code ở thư viện, vào phòng server chạy lệnh, giấy bay giữa các bàn khi việc được giao và nộp. (Ảnh chụp với Claude giả để minh họa mà không tốn hạn mức.)*
 
 **Mục lục:** [1. Sản phẩm](#1-sản-phẩm) · [2. Mô tả](#2-mô-tả-sản-phẩm) · [3. Cách hoạt động](#3-cách-hoạt-động) · [4. Hướng dẫn cài đặt](#4-hướng-dẫn-cài-đặt) · [Tài liệu chi tiết](docs/HUONG-DAN-CHI-TIET.md)
 
@@ -16,11 +16,11 @@
 
 **Tên: My Company** (lệnh chạy: `my-company`).
 
-Một ứng dụng web chạy trên máy của bạn, biến Claude Code thành một công ty phần mềm thu nhỏ có Giám đốc, Trưởng nhóm và nhân viên, kèm một **văn phòng 3D** để bạn nhìn thấy ai đang làm gì.
+Một ứng dụng web chạy trên máy của bạn, biến Claude Code thành một công ty phần mềm thu nhỏ có Giám đốc, Trưởng nhóm và nhân viên, kèm một **văn phòng pixel art** để bạn nhìn thấy ai đang làm gì.
 
-![Văn phòng 3D](docs/images/03-van-phong-3d.png)
+![Văn phòng ban đêm](docs/images/04-van-phong-2d.png)
 
-*Văn phòng 3D isometric (có nút chuyển sang 2D pixel art). Mỗi chấm màu trên bàn là một trạng thái: đang làm, chờ duyệt bài, quá tải, vừa lỗi, chờ bạn quyết.*
+*Giao diện tối là cảnh ban đêm, giao diện sáng là ban ngày. Chấm màu cạnh tên mỗi người là trạng thái: đang làm, chờ duyệt bài, quá tải, vừa lỗi, chờ bạn quyết.*
 
 ## 2. Mô tả sản phẩm
 
@@ -28,11 +28,11 @@ Một ứng dụng web chạy trên máy của bạn, biến Claude Code thành 
 
 **My Company giải quyết bằng cách tổ chức Claude thành công ty:**
 
-- **Giao việc theo ba cỡ.** *Việc lẻ* cho một nhân viên; *việc lớn* cho cả một team (Trưởng nhóm chia việc, duyệt bài, gộp nhánh); *yêu cầu cho cả công ty* (Giám đốc chốt "hợp đồng" chung giữa các team rồi chia việc).
+- **Chỉ cần viết điều bạn muốn.** Giám đốc tự đặt tên, đặt tiêu chí hoàn thành, chọn team và chia việc; Trưởng nhóm chia nhỏ cho nhân viên, duyệt bài, gộp nhánh.
 - **Làm song song, không giẫm chân nhau.** Mỗi nhân viên một tiến trình `claude -p` với vai trò, model và skill riêng, làm trong **nhánh git riêng**.
 - **Bạn luôn là người quyết.** Hai điểm dừng bắt buộc: duyệt kế hoạch trước khi làm, duyệt kết quả trước khi lấy. **Không có gì được push lên git.**
 - **Chạy bằng gói Claude Pro, không cần khóa API.** Hết hạn mức thì cả công ty nghỉ, hồi lại thì tự làm tiếp.
-- **Nhìn thấy công ty làm việc.** Văn phòng 3D/2D, bảng kanban, tải của từng team, nhật ký hội thoại, báo cáo tuần, duyệt việc từ điện thoại.
+- **Nhìn thấy công ty làm việc.** Văn phòng pixel art, bảng kanban, tải của từng team, nhật ký hội thoại, báo cáo tuần, duyệt việc từ điện thoại.
 - **Xử lý khi lỗi.** Việc lỗi có chẩn đoán rõ nguyên nhân và các phương án cứu (làm tiếp, nâng model, làm lại, nhận phần đã làm).
 
 **Dành cho:** lập trình viên (hoặc người làm sản phẩm) có một dự án git và một tài khoản Claude Pro, muốn giao việc cho AI theo kiểu "quản lý một đội" thay vì "ngồi cạnh một trợ lý".
@@ -79,9 +79,9 @@ Mỗi nhân viên làm tối đa 1 việc và giữ 2 việc chờ; tối đa 6 
 - **Mỗi việc một worktree và một nhánh git** (`company/<tên>-task<số>`), đặt ở thư mục anh em `<tên-dự-án>-worktrees/`. Công cụ tự commit khi xong. Code bạn đang viết dở không bị đụng tới.
 - **Một nhân viên = một tiến trình `claude -p`** với model, mức suy luận, công cụ và skill theo file vai trò trong `teams/`. Việc lỗi giữa chừng được tiếp tục bằng `--resume` (giữ nguyên phiên cũ).
 - **Giao tiếp qua MCP của công ty.** Giám đốc, Trưởng nhóm và nhân viên gọi công cụ như `assign_to_member`, `approve`, `reject`, `ask_lead`, `ask_owner`. Máy chủ ép luật (giới hạn tải, số lần hỏi, không chồng lấn phạm vi).
-- **Chọn model theo độ khó.** Một lần gọi `haiku` nhỏ đánh giá độ khó rồi chọn model: đơn giản dùng `haiku`, bình thường theo vai trò, khó dùng `opus`. Việc hết lượt mà chưa xong tự nâng một bậc, rồi tự làm tiếp một lần; vẫn chưa xong thì phần đã làm được nộp cho Trưởng nhóm quyết thay vì mất. Việc con lỗi không để lại bài được tự giao lại một lần; việc của team chờ việc khác không bị đánh lỗi dây chuyền mà chờ bạn quyết. Bài "báo có file mà nhánh trống" bị đánh lỗi thay vì được duyệt; yêu cầu có nhánh gộp rỗng không duyệt được; việc lớn trong yêu cầu đã đóng đưa riêng vào dự án được. Việc con bị ép nhỏ (khoảng 3 file) và đề bài có sẵn bản đồ file để nhân viên không tốn lượt dò thư mục.
+- **Chọn model theo độ khó.** Một lần gọi `haiku` nhỏ đánh giá độ khó rồi chọn model: đơn giản dùng `haiku`, bình thường dùng `sonnet`, khó dùng `opus`. Áp dụng cho mọi bước, kể cả Giám đốc và Trưởng nhóm lập kế hoạch, duyệt bài, trả lời câu hỏi (các bước này thấp nhất là `sonnet`); bảng chọn ở `server/levels.mjs`. Việc hết lượt mà chưa xong tự nâng một bậc, rồi tự làm tiếp một lần; vẫn chưa xong thì phần đã làm được nộp cho Trưởng nhóm quyết thay vì mất. Việc con lỗi không để lại bài được tự giao lại một lần; việc của team chờ việc khác không bị đánh lỗi dây chuyền mà chờ bạn quyết. Bài "báo có file mà nhánh trống" bị đánh lỗi thay vì được duyệt; yêu cầu có nhánh gộp rỗng không duyệt được; việc lớn trong yêu cầu đã đóng đưa riêng vào dự án được. Việc con bị ép nhỏ (khoảng 3 file) và đề bài có sẵn bản đồ file để nhân viên không tốn lượt dò thư mục.
 - **Hạn mức Pro:** đọc từ sự kiện `rate_limit_event` của Claude; hết thì lưu việc dở, cả công ty nghỉ, tới giờ hồi thì tự làm tiếp. Công cụ gỡ `ANTHROPIC_API_KEY` khỏi mọi tiến trình con nên không bao giờ tính tiền API.
-- **Văn phòng 3D phản ánh dữ liệu thật.** Mô phỏng lấy trạng thái việc qua WebSocket (ai đọc code thì ra thư viện, ai chạy lệnh thì vào phòng server, giấy bay khi giao việc, nộp bài, trả bài).
+- **Văn phòng phản ánh dữ liệu thật.** Mô phỏng lấy trạng thái việc qua WebSocket (ai đọc code thì ra thư viện, ai chạy lệnh thì vào phòng server, giấy bay khi giao việc, nộp bài, trả bài).
 
 ### An toàn
 
@@ -120,7 +120,9 @@ npm run init
 
 `npm run init` làm hai việc: ẩn thư mục `.my-company/` khỏi git của dự án (qua `.git/info/exclude`, không sửa `.gitignore` của bạn) và tạo bản nháp hồ sơ dự án `local/project.md`, tự đoán công nghệ và lệnh test/build từ `package.json`.
 
-Gốc dự án mặc định là **thư mục cha** của `.my-company/`. Muốn đặt công cụ ở chỗ khác, ghi `root: <thư mục dự án>` vào phần đầu `local/project.md` một lần (chạy `npm run init -- --project <thư mục dự án>` thì dòng này được ghi sẵn); từ đó `npm start` là đủ. `--project <thư mục dự án>` và `COMPANY_PROJECT_ROOT` vẫn dùng được và được ưu tiên hơn. `npm start` **từ chối chạy** khi gốc dự án không phải git repo, thay vì để mọi việc chết ở lượt 0.
+**Cách dễ nhất để chọn dự án:** chạy `npm start`, mở giao diện, bấm tên dự án trên thanh menu rồi **Thêm thư mục**. Không phải gõ đường dẫn, thư mục chưa có git thì công ty tạo giúp (có hỏi trước), và thêm được nhiều dự án để chuyển qua lại. Mỗi dự án có hồ sơ riêng ở `local/projects/<id>/project.md` và sổ việc riêng ở `data/projects/<id>/`.
+
+Không chọn trên giao diện thì gốc dự án mặc định là **thư mục cha** của `.my-company/`. Muốn đặt công cụ ở chỗ khác, ghi `root: <thư mục dự án>` vào phần đầu `local/project.md` một lần (chạy `npm run init -- --project <thư mục dự án>` thì dòng này được ghi sẵn); từ đó `npm start` là đủ. `--project <thư mục dự án>` và `COMPANY_PROJECT_ROOT` vẫn dùng được và được ưu tiên hơn. `npm start` **từ chối chạy** khi thư mục chỉ bằng hai cách này không phải git repo; các trường hợp khác thì vẫn mở để bạn chọn thư mục trên giao diện, nhưng chưa nhận việc.
 
 > **Đặt my-company ở đâu.** Công cụ nằm *bên trong* dự án thì `tsc`, `eslint` hay bộ chạy test của dự án đó có thể quét luôn code của công cụ bằng cấu hình của dự án, và báo hàng trăm lỗi giả (alias `@/` trỏ sai gốc, `data/runs/` có file `.ts` ví dụ của skill, khác `allowImportingTsExtensions`...). Code của công cụ không sai: chạy `tsc` trong chính thư mục công cụ thì sạch.
 > - Tên **`.my-company`** (có dấu chấm đầu, như hướng dẫn trên) an toàn với `tsc` vì `**` không vào thư mục ẩn. Với `eslint` và test runner thì tùy cấu hình, hãy chạy thử.
@@ -207,7 +209,7 @@ Mọi dòng phải ở mức `OK`. Nếu có `LỖI` hoặc `CHÚ Ý`:
 | `Dự án chưa sẵn sàng` | Thư mục dự án chưa là git repo hoặc chưa có commit |
 | `Hồ sơ dự án chưa khai lệnh nào được phép` | Quay lại bước 2, điền `allowed_commands` |
 | `Skill bị đổi hoặc thiếu` | Dòng chi tiết nêu file nào thiếu/bị sửa/thừa. Đừng sửa file trong `skills/library/`; `git checkout skills skills.lock` để khôi phục |
-| `Gốc dự án đang là gốc ổ đĩa` / `không giống một dự án` | Công cụ không nằm trong dự án: đặt `COMPANY_PROJECT_ROOT` hoặc chạy kèm `--project <thư mục>` |
+| `Gốc dự án đang là gốc ổ đĩa` / `không giống một dự án` | Công cụ không nằm trong dự án: bấm **Thêm thư mục** trên giao diện, hoặc chạy kèm `--project <thư mục>` |
 | `Khóa trong folders không khớp team nào` | Sửa tên khóa cho đúng id team (xem bước 2) |
 | `... skill khai cho vai trò nhưng sẽ không được nạp` | Chạy `npm run skills -- roles` để xem lý do |
 
@@ -223,7 +225,7 @@ npm run start
 
 Nên thử một việc nhỏ, rủi ro thấp để xem công ty vận hành trước:
 
-1. Tab **Công việc** → **Việc lớn cho 1 team** → bấm **Dùng mẫu có sẵn** → chọn **Kiểm tra build và test** (giao cho team Chất lượng, chỉ chạy lệnh test và báo lại, không sửa code).
+1. Bấm **Thêm công việc**, viết ví dụ *"Chạy thử toàn bộ test rồi báo lại cái nào hỏng, không sửa code"*, bấm **Giao cho Giám đốc**, rồi duyệt kế hoạch khi được hỏi.
 2. Sang tab **Văn phòng**, xem Trưởng nhóm nhận việc, giao cho nhân viên, nhân viên vào phòng server chạy lệnh.
 3. Việc xong thì mở nó ra xem kết quả. Khi hài lòng với việc có sửa code, bấm **Đưa vào dự án** (xem [Lấy kết quả về dự án](docs/HUONG-DAN-CHI-TIET.md#5-lấy-kết-quả-về-dự-án)).
 
@@ -256,6 +258,14 @@ Sau đó hướng dẫn tôi từng bước bật truy cập từ xa bằng Tail
 Kiểm tra giúp tôi từng bước bằng `npm run doctor` và `tailscale status`, và nhắc tôi
 tuyệt đối không dùng `tailscale funnel`.
 ```
+
+#### Gửi link trang web để tham khảo
+
+Dán link vào phần mô tả việc (tối đa 4 link). Công ty tự mở trang bằng trình duyệt riêng, chụp bản máy tính và điện thoại, lấy màu, phông chữ, nội dung, rồi đưa cho Giám đốc, Trưởng nhóm và người làm xem. Nhân viên không tự lên mạng: chỉ link do chính bạn dán mới được mở. Trang bắt đăng nhập (Facebook, trang quản trị...) thì không xem được, và Tin nhắn sẽ báo cho bạn biết.
+
+#### Nhân viên tự mở và bấm thử trang của dự án
+
+Dự án dùng Next.js, Vite hoặc có `index.html` thì có sẵn, không cần cài gì: nhân viên, Trưởng nhóm duyệt bài và Giám đốc kiểm tra có công cụ `view_page`. Máy chủ chạy bản xem thử trong `<dự án>-worktrees/_xem-thu` (chỉ máy này vào được, tự tắt khi xong việc) và điều khiển trình duyệt ẩn, không đụng tới chuột, bàn phím hay trình duyệt của bạn. Bản xem thử không có file `.env`, nên phần cần cơ sở dữ liệu thật có thể báo lỗi. Dự án kiểu khác thì khai `preview.command` như mục dưới; muốn tắt hẳn thì ghi `preview: false` trong `local/project.md`.
 
 #### Chụp ảnh giao diện cho cuộc thi skill
 

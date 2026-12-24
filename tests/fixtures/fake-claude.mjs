@@ -203,13 +203,13 @@ if (args.includes('--mcp-config') && !isWorkerWithTools) {
       const job = JSON.parse(process.env.FAKE_REWORK_JOB);
       const reply = await call('create_team_job', job);
       // Cố tình gọi finish_epic ngay sau khi giao việc làm lại: hệ thống phải từ chối.
-      const early = await call('finish_epic', { verdict: 'accept', report: 'Báo cáo quá sớm, phải bị từ chối.' });
+      const early = await call('finish_epic', { verdict: 'accept', conclusion: 'Báo cáo quá sớm, phải bị từ chối.', results: ['Không có gì.'], remaining: [], next_steps: [], report: '' });
       result({ subtype: 'success', is_error: false, result: `Giao việc làm lại: ${reply.text} | finish sớm: ${early.isError ? 'bị từ chối' : 'LỌT'}` });
     } else if (mode === 'none') {
       result({ subtype: 'success', is_error: false, result: 'Không kết luận gì cả.' });
     } else {
       const verdict = mode === 'attention' ? 'attention' : 'accept';
-      await call('finish_epic', { verdict, report: `Báo cáo cuối cho chủ (${verdict}): các team đã làm xong phần của mình.` });
+      await call('finish_epic', { verdict, conclusion: `Báo cáo cuối cho chủ (${verdict}): các team đã làm xong phần của mình.`, results: ['Người dùng dùng được tính năng mới.'], remaining: [], next_steps: [], report: 'Đã chạy `npm test`: đạt.' });
       result({ subtype: 'success', is_error: false, result: `Đã kiểm tra xong (${verdict}).` });
     }
   } else if (allowed.includes('mcp__company__set_contract')) {
@@ -217,6 +217,7 @@ if (args.includes('--mcp-config') && !isWorkerWithTools) {
     const replanning = resumed && /Nhận xét của chủ/.test(prompt);
     const plan = JSON.parse((replanning && process.env.FAKE_DPLAN_V2) || process.env.FAKE_DPLAN || '{"jobs":[]}');
     await call('get_company_overview', {});
+    if (plan.brief) await call('set_brief', plan.brief);
     if (plan.contract) await call('set_contract', { contract: plan.contract });
     const replies = [];
     for (const item of plan.jobs) replies.push((await call('create_team_job', item)).text);

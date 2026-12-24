@@ -11,11 +11,15 @@ import { maskSecrets, shorten } from './guard.mjs';
 import { describeFolders } from './path-guard.mjs';
 import { buildLeadSystemPrompt, Jobs } from './jobs.mjs';
 import { looksLikeQuotaText, nextRetryAt, parseRateLimitEvent } from './quota.mjs';
+import { Previews } from './preview.mjs';
 import { ANSWER_MAX_TURNS, Questions } from './questions.mjs';
+import { extractLinks, openReference, referencePrompt } from './reference.mjs';
+import { gateBypassed, resetGate, resolveRequiredSkills, SKILL_PREFIX } from './skill-gate.mjs';
 import { composeSkillPack } from './skills.mjs';
 import { knownFailuresLine } from './project.mjs';
 import { findMember, isTechnicalTeam } from './teams.mjs';
 import { Technicians } from './technician.mjs';
+import { LEVELS, pickModel, settledLevel } from './levels.mjs';
 import { nextTier, triageTask } from './triage.mjs';
 import { checkRepo, commitWorktree, createWorktree, ensureScratchDir, git, gitResult, linkDirs, linkedDirs } from './worktree.mjs';
 import { SCRATCH_DIR } from './path-guard.mjs';
@@ -26,15 +30,10 @@ export { UserError };
 export { buildAllowedTools, buildAnswerArgs, buildClaudeArgs, buildGuardSettings, buildLeadArgs } from './engines/claude.mjs';
 
 /**
- * Độ khó của việc (mục 3.8): việc cần suy nghĩ thì dùng model cao, việc đơn giản dùng model thấp
- * cho nhanh và đỡ tốn hạn mức. "normal" giữ model và mức suy luận của vai trò. Mặc định là "auto":
- * hệ thống tự đánh giá (triage.mjs); người dùng chỉ cần chọn tay khi muốn ép một mức.
+ * Độ khó của việc (mục 3.8): việc cần suy nghĩ thì dùng model cao, việc đơn giản dùng model thấp cho nhanh và đỡ tốn hạn mức
+ * (bảng chọn ở levels.mjs). Mặc định là "auto": hệ thống tự đánh giá (triage.mjs); người dùng chỉ cần chọn tay khi muốn ép một mức.
  */
-export const LEVELS = {
-  easy: { model: 'haiku', effort: 'low', label: 'Đơn giản' },
-  normal: { model: null, effort: null, label: 'Bình thường' },
-  hard: { model: 'opus', effort: 'high', label: 'Khó' },
-};
+export { LEVELS };
 
 /** Công nghệ trong hồ sơ dự án có khớp với khóa (như "supabase") không? Dùng chung cho skill và ghi chú. */
 export function stackMatches(project, key) {
@@ -46,7 +45,7 @@ export function stackMatches(project, key) {
  * `takeover` (Team Kỹ thuật, xem technician.mjs): { team, role } là team và vai trò GỐC của việc mà kỹ thuật viên tiếp quản (phạm vi file
  * và quy tắc của vai trò gốc vẫn áp dụng), hoặc { merge: true } cho ca gỡ xung đột gộp nhánh (sửa được mọi nơi cần để gỡ xung đột).
  */
-export function buildSystemPrompt({ member, team, role, project, canAsk = false, skills = [], skillMode = 'tool', takeover = null }) {
+export function buildSystemPrompt({ member, team, role, project, canAsk = false, skills = [], skillMode = 'tool', takeover = null, required = null, skillTexts = {} }) {
   const parts = [`Bạn là ${member.name}, ${role.title} của ${team.name} trong một công ty phần mềm.`];
   if (role.body) parts.push(role.body);
   if (takeover?.team) {
@@ -101,6 +100,8 @@ export function buildSystemPrompt({ member, team, role, project, canAsk = false,
           'Trước khi báo xong, dùng lại skill kiểm chứng/kiểm thử nếu có trong danh sách. Quy tắc riêng của công ty ở trên luôn được ưu tiên hơn chỉ dẫn của skill.',
       ].join('\n'),
     );
+    // Engine này không có cổng skill: đưa thẳng nội dung skill bắt buộc vào lời nhắc, nhân viên không thể bỏ qua việc đọc.
+    for (const [name, text] of Object.entries(skillTexts)) parts.push(`## Skill bắt buộc: ${name}\nPhải làm đúng theo nội dung dưới đây.\n\n${text}`);
   } else if (skills.length) {
     parts.push(
       [
@@ -109,6 +110,7 @@ export function buildSystemPrompt({ member, team, role, project, canAsk = false,
         ...skills.map((s) => `- company-skills:${s}`),
         'Trước khi bắt tay làm, hãy gọi công cụ Skill (tham số skill = tên đầy đủ ở trên, gồm cả tiền tố "company-skills:") cho từng skill liên quan tới việc này, đọc kỹ rồi làm theo. ' +
           'Trước khi báo xong, gọi lại skill kiểm chứng/kiểm thử nếu có trong danh sách. Quy tắc riêng của công ty ở trên luôn được ưu tiên hơn chỉ dẫn của skill.',
+        ...requiredSkillLines(required),
       ].join('\n'),
     );
   }
@@ -165,13 +167,28 @@ export function reviewCommands(project) {
   return [...new Set(all.map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean))];
 }
 
-export function guardEnv({ root, allow, mode, links = [], commands = [] }) {
+/** Đoạn dặn về skill bắt buộc (cổng skill-gate.mjs chặn thật, đoạn này để nhân viên làm đúng ngay, khỏi tốn lượt bị chặn). */
+function requiredSkillLines(required) {
+  if (!required?.active) return [];
+  const names = (list) => list.map((n) => SKILL_PREFIX + n).join(', ');
+  const extra = required.min - required.start.length;
+  const lines = ['', '### Skill BẮT BUỘC (hệ thống chặn nếu thiếu)'];
+  if (required.min > 0) {
+    const want = [required.start.length ? `gọi ${names(required.start)}` : '', extra > 0 ? `chọn thêm ít nhất ${extra} skill khác hợp với việc trong danh sách trên` : ''].filter(Boolean).join(' và ');
+    lines.push(`- Trước khi sửa file hay chạy lệnh đầu tiên: ${want}. Chưa gọi thì mọi thao tác sửa file và chạy lệnh đều bị từ chối (đọc file thì được).`);
+  }
+  if (required.finish.length) lines.push(`- Sau khi làm xong, trước khi báo cáo: gọi ${names(required.finish)}. Chưa gọi thì không nộp bài được.`);
+  return lines;
+}
+
+export function guardEnv({ root, allow, mode, links = [], commands = [], reads = [] }) {
   return {
     COMPANY_GUARD_ROOT: root,
     COMPANY_GUARD_ALLOW: JSON.stringify(allow ?? []),
     COMPANY_GUARD_MODE: mode,
     COMPANY_GUARD_LINKS: JSON.stringify(links ?? []),
     COMPANY_GUARD_COMMANDS: JSON.stringify(commands ?? []),
+    COMPANY_GUARD_READS: JSON.stringify(reads ?? []),
   };
 }
 
@@ -200,6 +217,22 @@ export function claimedChangedFiles(text) {
     if (clean.includes('/') ? /^[\w@.\-\[\]]+(?:\/[\w@.\-\[\]]+)+$/.test(clean) : FILE_EXT.test(clean)) found.add(clean);
   }
   return [...found];
+}
+
+// agy dừng phiên vì lệnh bị từ chối: số lần tự cho làm tiếp. Hết số này thì xử lý như hết lượt (nộp phần đã làm hoặc báo lỗi).
+export const MAX_DENIED_CONTINUES = 2;
+
+/** Lời dặn cho lần làm tiếp sau khi agy từ chối lệnh (đi vào lời nhắc qua system_note, dùng một lần). */
+export function deniedNote(commands, allowed) {
+  const which = commands.length ? commands.map((c) => `\`${c.length > 200 ? `${c.slice(0, 197)}...` : c}\``).join(', ') : 'một lệnh shell';
+  const ok = allowed.length
+    ? `Lệnh shell duy nhất được chạy là đúng nguyên văn một trong: ${allowed.map((c) => `\`${c}\``).join(', ')} (không thêm tham số, không ghép bằng && hay ;, không đổi thư mục).`
+    : 'Bạn không được chạy lệnh shell nào.';
+  return `Lần chạy trước bị cắt ngang khi bạn chạy ${which}: lệnh này không được phép, và Antigravity dừng CẢ PHIÊN ngay khi một lệnh bị từ chối, nên bài chưa xong và chưa được nộp. `
+    + `Phần đã làm vẫn còn trong thư mục làm việc. Làm tiếp từ chỗ dở, đừng làm lại từ đầu.\n`
+    + `- ${ok}\n`
+    + '- Muốn xem nội dung, tìm chữ hay liệt kê file thì dùng công cụ đọc file, tìm kiếm và liệt kê thư mục; KHÔNG dùng node -e, cat, grep, ls, dir, findstr hay script tạm.\n'
+    + '- Muốn sửa file thì dùng công cụ sửa/ghi file.';
 }
 
 /**
@@ -261,6 +294,11 @@ export class Runner extends EventEmitter {
     this.epics = new Epics(this);
     this.questions = new Questions(this);
     this.tech = new Technicians(this);
+    this.previews = new Previews({
+      cfg, getProject, browser: cfg.browser ?? null,
+      log: (id, kind, text) => this.log(id, kind, text),
+      alive: (id) => this.running.has(id),
+    });
   }
 
   /** Gọi một lần khi khởi động: việc đang chạy dở (do máy chủ tắt) được xếp hàng lại. */
@@ -319,7 +357,7 @@ export class Runner extends EventEmitter {
       const timer = setTimeout(resolve, 8000);
       timer.unref?.();
     });
-    await Promise.race([exits, timeout]);
+    await Promise.race([Promise.all([exits, this.previews.closeAll()]), timeout]);
   }
 
   snapshot() {
@@ -377,8 +415,11 @@ export class Runner extends EventEmitter {
     return { skillSet, excludeSkills: Object.values(sets ?? {}).flat() };
   }
 
-  /** Tạo một việc "làm" cho nhân viên: dùng cho việc lẻ do bạn giao và việc con do Trưởng nhóm giao. */
-  createWork({ found, title, prompt, acceptance = '', level = 'auto', jobId = null, files = null, skillSet = null }) {
+  /**
+   * Tạo một việc "làm" cho nhân viên: dùng cho việc lẻ do bạn giao và việc con do Trưởng nhóm giao.
+   * `levelBy`: ai chọn độ khó khi không để "auto": "user" (bạn, không bao giờ tự nâng model) hay "lead" (Trưởng nhóm, đoán thấp thì được nâng).
+   */
+  createWork({ found, title, prompt, acceptance = '', level = 'auto', levelBy = 'user', jobId = null, files = null, skillSet = null }) {
     const auto = level === 'auto';
     const task = this.store.createTask({
       title,
@@ -388,10 +429,9 @@ export class Runner extends EventEmitter {
       member: found.member.name,
       role: found.role.id,
       // Với "auto", model tạm là mặc định của vai trò; bước đánh giá sẽ chọn lại trước khi làm việc.
-      model: auto ? found.role.model : (LEVELS[level].model ?? found.role.model),
-      effort: auto ? found.role.effort : (LEVELS[level].effort ?? found.role.effort),
+      ...pickModel({ role: found.role, level }),
       level,
-      levelSource: auto ? 'auto' : 'user',
+      levelSource: auto ? 'auto' : levelBy,
       jobId,
       files,
       skillSet,
@@ -412,6 +452,8 @@ export class Runner extends EventEmitter {
     const found = findMember(this.getTeams(), job.lead);
     if (!found) throw new UserError(`Không tìm thấy Trưởng nhóm "${job.lead}" trong cấu hình.`);
     const review = kind === 'review';
+    // Lập kế hoạch: tự đánh giá độ khó khi bắt đầu chạy. Duyệt bài: theo độ khó của bài được duyệt.
+    const level = review ? settledLevel(subject) : 'auto';
     const task = this.store.createTask({
       title: review ? `Duyệt bài #${subject.id}: ${subject.title}` : `Lập kế hoạch: ${job.title}`,
       prompt: review ? subject.prompt : job.prompt,
@@ -419,10 +461,9 @@ export class Runner extends EventEmitter {
       team: found.team.id,
       member: found.member.name,
       role: found.role.id,
-      model: review ? found.role.review_model : found.role.model,
-      effort: review ? found.role.review_effort : found.role.effort,
-      level: 'normal',
-      levelSource: 'user',
+      ...pickModel({ role: found.role, kind, level }),
+      level,
+      levelSource: review ? 'inherit' : 'auto',
       kind,
       jobId: job.id,
       subjectId: subject?.id ?? null,
@@ -437,6 +478,9 @@ export class Runner extends EventEmitter {
     const found = findMember(this.getTeams(), epic.director);
     if (!found) throw new UserError(`Không tìm thấy Giám đốc "${epic.director}" trong cấu hình.`);
     const review = kind === 'dreview';
+    // Kiểm tra kết quả và lập lại kế hoạch dùng độ khó đã đánh giá ở lần lập kế hoạch trước của chính yêu cầu này.
+    const known = this.store.epicTasks(epic.id).findLast((t) => t.kind === 'dplan' && t.level !== 'auto' && t.level_source === 'auto');
+    const level = known?.level ?? (review ? 'normal' : 'auto');
     let task = this.store.createTask({
       title: review ? `Kiểm tra kết quả: ${epic.title}` : `Giám đốc lập kế hoạch: ${epic.title}`,
       prompt: epic.prompt,
@@ -444,10 +488,9 @@ export class Runner extends EventEmitter {
       team: found.team.id,
       member: found.member.name,
       role: found.role.id,
-      model: review ? found.role.review_model : found.role.model,
-      effort: review ? found.role.review_effort : found.role.effort,
-      level: 'normal',
-      levelSource: 'user',
+      ...pickModel({ role: found.role, kind, level }),
+      level,
+      levelSource: known || review ? 'inherit' : 'auto',
       kind,
       epicId: epic.id,
       // Ghi số đợt (kiểm tra) hoặc số lần lập lại (kế hoạch) để biết lượt này thuộc đợt nào.
@@ -501,11 +544,56 @@ export class Runner extends EventEmitter {
       return { isError: true, text: `Công cụ "${name}" không dùng được trong lượt làm việc này.` };
     }
     try {
-      return { isError: false, text: await def.run({ jobs: this.jobs, epics: this.epics, questions: this.questions }, task, args ?? {}) };
+      return { isError: false, text: await def.run({ jobs: this.jobs, epics: this.epics, questions: this.questions, view: (t, a) => this.viewPage(t, a) }, task, args ?? {}) };
     } catch (err) {
       if (err instanceof UserError || err.constructor?.name === 'JobError') return { isError: true, text: err.message };
       throw err;
     }
+  }
+
+  /** Công cụ MCP của một loại lượt; view_page chỉ có khi dự án là trang web mở được và máy có trình duyệt. */
+  toolsFor(kind) {
+    return toolsForKind(kind).filter((t) => t.name !== 'view_page' || this.previews.available());
+  }
+
+  /** Mở trang web của dự án bằng mã của lượt đang làm: bài của nhân viên, bài đang duyệt, hoặc mã đã ghép. */
+  viewPage(task, args) {
+    const dir = task.kind === 'review' ? this.store.getTask(task.subject_id)?.worktree
+      : task.kind === 'dreview' ? this.store.getEpic(task.epic_id)?.merge_worktree
+        : task.worktree;
+    // Không có thư mục riêng thì thôi: không chạy thử hay ghi ảnh vào dự án thật của chủ.
+    if (!dir || !fs.existsSync(dir)) throw new UserError('Lượt này không có thư mục mã nguồn riêng nên không mở thử trang được.');
+    return this.previews.view(task, dir, args);
+  }
+
+  /** Lượt chạy kết thúc: mã thông báo hết hiệu lực, bản xem thử (nếu có) được tắt. */
+  endRun(taskId, state) {
+    if (state.token) this.agentRuns.delete(state.token);
+    this.previews.close(taskId).catch((err) => console.error(`Không tắt được bản xem thử của việc #${taskId}: ${err.message}`));
+  }
+
+  /**
+   * Mở các trang web chủ dán trong lời giao việc. Chỉ lấy link từ lời của CHỦ (yêu cầu gốc, việc lớn hoặc việc lẻ), không lấy từ lời
+   * nhân viên hay Trưởng nhóm viết: agent không tự chọn được trang để mở. Làm tiếp phiên cũ thì chỉ mở link mới trong lời dặn.
+   */
+  async ownerReferences(task, { resume, feedback = '' }) {
+    const job = task.job_id ? this.store.getJob(task.job_id) : null;
+    const epicId = job?.epic_id ?? task.epic_id;
+    const source = (epicId ? this.store.getEpic(epicId) : null) ?? job ?? (task.kind === 'work' ? task : null);
+    // Tiêu đề và tiêu chí do Giám đốc đặt (auto_brief) không phải lời chủ: không lấy link trong đó.
+    const original = !source ? [] : source.auto_brief ? [source.prompt] : [source.title, source.prompt, source.acceptance ?? ''];
+    const links = extractLinks(...(resume ? [] : original), task.owner_guidance ?? '', feedback);
+    if (!links.length) return [];
+    this.log(task.id, 'system', `Mở ${links.length} trang web chủ gửi để tham khảo...`);
+    const cacheDir = path.join(this.cfg.dataDir, 'tham-khao');
+    const refs = await Promise.all(links.map((url) => openReference({ url, cacheDir, browser: this.cfg.browser ?? null, resolve: this.cfg.resolveHost })));
+    // Kể với chủ trong Tin nhắn một lần, ở lượt đầu tiên nhận yêu cầu; các việc con chỉ ghi nhật ký.
+    const first = task.kind === 'dplan' || (task.kind === 'plan' && !epicId) || (task.kind === 'work' && !job);
+    for (const r of refs) {
+      if (r.ok) this.log(task.id, first ? 'job' : 'system', `Đã xem trang tham khảo: ${r.title} (${r.images.length} ảnh).`);
+      else this.log(task.id, first ? 'job' : 'warn', `Không xem được trang tham khảo ${r.url}: ${r.error}.`);
+    }
+    return refs;
   }
 
   setManualPause(value) {
@@ -630,7 +718,7 @@ export class Runner extends EventEmitter {
     const state = this.running.get(taskId);
     if (state) {
       clearTimeout(state.timer);
-      if (state.token) this.agentRuns.delete(state.token);
+      this.endRun(taskId, state);
       state.resolveExit?.();
     }
     this.running.delete(taskId);
@@ -709,31 +797,7 @@ export class Runner extends EventEmitter {
     const takeover = mergeFix ? { merge: true } : this.takeoverOf(task, found);
     const scopeTeam = takeover?.team ?? team;
 
-    // Tự đánh giá độ khó một lần cho việc chưa có độ khó (xem triage.mjs).
-    if (task.level === 'auto') {
-      this.log(task.id, 'system', 'Đang tự đánh giá độ khó của việc...');
-      const verdict = await triageTask({
-        cfg: this.cfg, engine: state.engine, task, role, project, cwd: runDir,
-        onChild: (child) => {
-          state.child = child;
-        },
-      });
-      state.child = null;
-      const chosen = LEVELS[verdict.level];
-      const u = verdict.usage ?? {};
-      task = this.update(task.id, {
-        level: verdict.level,
-        level_reason: verdict.reason,
-        model: chosen.model ?? role.model,
-        effort: chosen.effort ?? role.effort,
-        input_tokens: task.input_tokens + (u.input_tokens ?? 0),
-        output_tokens: task.output_tokens + (u.output_tokens ?? 0),
-        cache_read_tokens: task.cache_read_tokens + (u.cache_read_input_tokens ?? 0),
-        cache_creation_tokens: task.cache_creation_tokens + (u.cache_creation_input_tokens ?? 0),
-        est_cost_usd: task.est_cost_usd + verdict.costUsd,
-      });
-      this.log(task.id, 'triage', `Độ khó: ${chosen.label} → ${task.model} (suy luận ${task.effort}). ${verdict.reason}`);
-    }
+    task = await this.assessLevel(task, { role, project, state, runDir });
     if (this.abortIfStopped(task.id, state)) return undefined;
     // Model và mức suy luận của riêng việc này đè lên mặc định của vai trò. Việc đã được nâng bậc hoặc được chủ
     // cho làm tiếp thì cho thêm số lượt và thời gian (mỗi lần thêm một nửa, tối đa gấp ba) vì phiên cũ đã dùng hết phần ban đầu.
@@ -779,7 +843,7 @@ export class Runner extends EventEmitter {
     // Kỹ thuật viên không hỏi ai (không thuộc team của việc, không liên quan giao việc): tự quyết và ghi giả định.
     const canAsk = Boolean(this.apiUrl) && state.engine.capabilities.mcp && !isTechnicalTeam(team);
     let mcpConfigFile = null;
-    const askTools = canAsk ? toolsForKind('work').map((t) => t.name) : [];
+    const askTools = canAsk ? this.toolsFor('work').map((t) => t.name) : [];
     if (canAsk) {
       const token = crypto.randomBytes(24).toString('hex');
       state.token = token;
@@ -801,7 +865,8 @@ export class Runner extends EventEmitter {
 
     // Hook chặn cứng file ngoài phạm vi: nhân viên chỉ sửa được trong thư mục của team (nếu hồ sơ có khai).
     const settingsFile = path.join(runDir, 'settings.json');
-    fs.writeFileSync(settingsFile, JSON.stringify(state.engine.guardSettings(path.join(this.cfg.toolDir, 'server', 'path-guard.mjs')), null, 2));
+    const serverDir = path.join(this.cfg.toolDir, 'server');
+    fs.writeFileSync(settingsFile, JSON.stringify(state.engine.guardSettings(path.join(serverDir, 'path-guard.mjs'), { gateScript: path.join(serverDir, 'skill-gate.mjs') }), null, 2));
     const allow = mergeFix ? [] : project?.folders?.[scopeTeam.id] ?? [];
     // Team chỉ ghi tài liệu (requires_folders): chưa khai thư mục thì không ghi được gì, thay vì ghi được mọi nơi.
     const guardMode = !mergeFix && scopeTeam.requiresFolders ? 'scoped' : 'worker';
@@ -818,9 +883,24 @@ export class Runner extends EventEmitter {
     if (pack.loaded.length) this.log(task.id, 'system', `Skill nạp: ${pack.loaded.join(', ')}`);
     for (const s of pack.skipped) this.log(task.id, 'system', `Bỏ qua skill ${s.name}: ${s.reason}`);
 
+    // Skill bắt buộc của vai trò (required_skills): engine có công cụ Skill thì cổng skill-gate.mjs chặn thật; engine tự nạp skill
+    // (agy) không có chỗ chặn nên nội dung skill bắt buộc được đưa thẳng vào lời nhắc.
+    const required = resolveRequiredSkills(role.required_skills, pack.loaded);
+    if (required.missing.length) this.log(task.id, 'warn', `Skill bắt buộc không nạp được nên không ép: ${required.missing.join(', ')}.`);
+    const gated = required.active && state.engine.skillMode === 'tool';
+    const gateDir = this.gateDir(task.id);
+    const skillTexts = {};
+    if (gated) {
+      resetGate(gateDir, { resume });
+    } else if (required.active) {
+      for (const name of new Set([...required.start, ...required.finish])) {
+        skillTexts[name] = fs.readFileSync(path.join(pack.dir, 'skills', name, 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?\n---\r?\n/, '').trim();
+      }
+    }
+
     // Viết system prompt sau khi biết skill nào thật sự được nạp, để dặn agent dùng đúng các skill đó.
     const systemFile = path.join(runDir, 'system.md');
-    fs.writeFileSync(systemFile, buildSystemPrompt({ member, team, role, project, canAsk, skills: pack.loaded, skillMode: state.engine.skillMode, takeover }), 'utf8');
+    fs.writeFileSync(systemFile, buildSystemPrompt({ member, team, role, project, canAsk, skills: pack.loaded, skillMode: state.engine.skillMode, takeover, required, skillTexts }), 'utf8');
 
     const args = state.engine.taskArgs({
       task, role: runRole, project, systemFile, pluginDir: pack.dir, resume, settingsFile, mcpConfigFile, mcpTools: askTools, addDirs,
@@ -881,6 +961,14 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       this.update(task.id, { system_note: null });
     }
 
+    // Trang web chủ gửi: chép ảnh vào thư mục nháp để engine nào cũng đọc được.
+    const refs = await this.ownerReferences(task, { resume });
+    if (refs.length) {
+      const base = path.join(SCRATCH_DIR, 'tham-khao');
+      for (const r of refs) if (r.ok) fs.cpSync(r.dir, path.join(ensureScratchDir(task.worktree), 'tham-khao', path.basename(r.dir)), { recursive: true });
+      prompt = `${prompt}\n\n${referencePrompt(refs, base)}`;
+    }
+
     if (this.abortIfStopped(task.id, state)) return undefined;
     // Câu trả lời cho câu hỏi đã gửi (nếu có) đi kèm lời nhắc. Chỉ đánh dấu "đã giao" sau khi chắc chắn sắp chạy.
     const answers = this.questions.deliveryPrompt(task.id);
@@ -899,11 +987,16 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       cwd: prepared?.cwd ?? task.worktree,
       args: [...args, ...(prepared?.args ?? [])],
       prompt: prepared ? '' : prompt,
-      env: { ...state.engine.env(), ...guardEnv({ root: task.worktree, allow, mode: guardMode, links, commands }) },
+      env: { ...state.engine.env(), ...guardEnv({ root: task.worktree, allow, mode: guardMode, links, commands }), ...(gated ? { COMPANY_SKILL_GATE: JSON.stringify({ dir: gateDir, start: required.start, finish: required.finish, min: required.min, pool: required.pool }) } : {}) },
       timeoutMinutes: runRole.timeout_minutes,
       maxTurns: state.engine.capabilities.maxTurns ? null : runRole.max_turns,
     });
     return undefined;
+  }
+
+  /** Nơi cổng skill ghi dấu skill đã dùng của một việc (xem skill-gate.mjs). */
+  gateDir(taskId) {
+    return path.join(this.cfg.dataDir, 'runs', String(taskId), 'skill-gate');
   }
 
   /**
@@ -912,7 +1005,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
    */
   abortIfStopped(taskId, state) {
     if (!state.stopRequested) return false;
-    if (state.token) this.agentRuns.delete(state.token);
+    this.endRun(taskId, state);
     this.running.delete(taskId);
     this.update(taskId, this.stopped ? { status: 'queued' } : { status: 'stopped', error: 'Đã dừng theo yêu cầu.', finished_at: Date.now() });
     if (!this.stopped) {
@@ -922,6 +1015,34 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     state.resolveExit();
     this.schedule();
     return true;
+  }
+
+  /** Đánh giá độ khó một lần cho lượt chưa có độ khó rồi chọn model theo đó (xem triage.mjs, levels.mjs). Trả về việc đã cập nhật. */
+  async assessLevel(task, { role, project, state, runDir }) {
+    if (task.level !== 'auto') return task;
+    this.log(task.id, 'system', 'Đang tự đánh giá độ khó của việc...');
+    // Engine đang làm việc này không biết đánh giá thì mượn engine khác còn hạn mức (một lần gọi haiku rất nhỏ).
+    const judge = state.engine.capabilities.triage ? state.engine : this.engines.find((e) => e.capabilities.triage && !this.blockedUntil(e.id)) ?? state.engine;
+    const verdict = await triageTask({
+      cfg: this.cfg, engine: judge, task, role, project, cwd: runDir,
+      onChild: (child) => {
+        state.child = child;
+      },
+    });
+    state.child = null;
+    const u = verdict.usage ?? {};
+    const updated = this.update(task.id, {
+      level: verdict.level,
+      level_reason: verdict.reason,
+      ...pickModel({ role, kind: task.kind, level: verdict.level }),
+      input_tokens: task.input_tokens + (u.input_tokens ?? 0),
+      output_tokens: task.output_tokens + (u.output_tokens ?? 0),
+      cache_read_tokens: task.cache_read_tokens + (u.cache_read_input_tokens ?? 0),
+      cache_creation_tokens: task.cache_creation_tokens + (u.cache_creation_input_tokens ?? 0),
+      est_cost_usd: task.est_cost_usd + verdict.costUsd,
+    });
+    this.log(task.id, 'triage', `Độ khó: ${LEVELS[verdict.level].label} → ${updated.model} (suy luận ${updated.effort}). ${verdict.reason}`);
+    return updated;
   }
 
   /** Lượt làm việc của Trưởng nhóm: chỉ đọc, và chỉ có công cụ của công ty qua MCP (mục 4.1). */
@@ -936,8 +1057,11 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     }
     if (!this.apiUrl) return this.fail(task.id, 'Máy chủ chưa sẵn sàng nhận công cụ của Trưởng nhóm (thiếu địa chỉ API).');
     const review = task.kind === 'review' || task.kind === 'dreview';
+    task = await this.assessLevel(task, { role, project, state, runDir });
+    if (this.abortIfStopped(task.id, state)) return undefined;
 
     let cwd = this.cfg.projectRoot;
+    const ownerFeedback = task.kind === 'dplan' ? task.review_feedback ?? '' : '';
     let prompt = 'Hãy tiếp tục công việc đang làm dở và hoàn thành nó theo đúng yêu cầu ban đầu.';
     if (task.kind === 'review') {
       const subject = this.store.getTask(task.subject_id);
@@ -972,7 +1096,15 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       prompt = `${prompt}\n\nLệnh bạn được tự chạy để kiểm chứng (khớp theo đầu lệnh, được thêm tham số): ${checks.map((c) => `\`${c}\``).join(', ')}. Lệnh khác sẽ bị từ chối.`;
     }
 
-    const mcpTools = toolsForKind(task.kind).map((t) => t.name);
+    // Trang web chủ gửi: Trưởng nhóm và Giám đốc chỉ đọc, xem thẳng trong kho của công ty (được mở thêm quyền đọc đúng thư mục đó).
+    const refs = await this.ownerReferences(task, { resume, feedback: ownerFeedback });
+    const reads = refs.filter((r) => r.ok).map((r) => r.dir);
+    if (refs.length) {
+      prompt = `${prompt}\n\n${referencePrompt(refs, path.join(this.cfg.dataDir, 'tham-khao'))}`;
+      if (!review) prompt += '\nNgười nhận việc cũng tự động được đưa các ảnh này. Trong mô tả việc, hãy nói rõ cần học điểm nào ở trang đó (bố cục, màu, chuyển động...), đừng chỉ ghi "làm giống trang mẫu".';
+    }
+
+    const mcpTools = this.toolsFor(task.kind).map((t) => t.name);
     const token = crypto.randomBytes(24).toString('hex');
     state.token = token;
     this.agentRuns.set(token, task.id);
@@ -1006,7 +1138,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     const args = state.engine.leadArgs({
       model: task.model, effort: task.effort, maxTurns: Math.ceil((review ? role.review_max_turns : role.max_turns) * stretch),
       systemFile, mcpConfigFile, settingsFile, mcpTools, session: resume ? task.session_id : null,
-      extraBash: checks,
+      extraBash: checks, addDirs: reads,
     });
     // Lời dặn của chủ khi cho chạy lại lượt này sau lỗi.
     const guidance = task.owner_guidance?.trim();
@@ -1020,7 +1152,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       cwd,
       args,
       prompt,
-      env: { ...state.engine.env(), ...guardEnv({ root: cwd, allow: [], mode: 'readonly', links }) },
+      env: { ...state.engine.env(), ...guardEnv({ root: cwd, allow: [], mode: 'readonly', links, reads }) },
       timeoutMinutes: Math.ceil(role.timeout_minutes * stretch),
     });
     return undefined;
@@ -1144,7 +1276,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     const next = this.engineFor({ ...current, session_id: null, engine: null });
     if (!next.engine || next.engine === state.engine) return false;
     clearTimeout(state.timer);
-    if (state.token) this.agentRuns.delete(state.token);
+    this.endRun(task.id, state);
     this.running.delete(task.id);
     this.update(task.id, { status: 'queued', engine: null, resume_at: null });
     this.log(task.id, 'warn', `Không tìm thấy lệnh của ${state.engine.label} trên máy này. Chuyển việc sang ${next.engine.label}.`);
@@ -1242,7 +1374,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
 
   async finalize(taskId, state, code, signal) {
     clearTimeout(state.timer);
-    if (state.token) this.agentRuns.delete(state.token);
+    this.endRun(taskId, state);
     this.running.delete(taskId);
     const task = this.store.getTask(taskId);
     const project = this.getProject();
@@ -1261,13 +1393,16 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     };
 
     const succeeded = res && res.subtype === 'success' && !res.is_error;
-    if (!succeeded && !state.quota) {
+    // agy dừng phiên vì lệnh bị từ chối: lời kể dở của nhân viên có thể chứa chữ "quota", "429"... nên không dò hạn mức trên nó.
+    const deniedStop = res?.subtype === 'error_denied';
+    if (!succeeded && !state.quota && !deniedStop) {
       // Engine không phát sự kiện rate_limit_event thì tự nhận ra hết hạn mức từ lỗi.
       const detected = state.engine.detectQuota?.({ res, stderrTail: state.stderrTail, code });
       if (detected) state.quota = detected;
     }
     const quotaHit =
       !succeeded &&
+      !deniedStop &&
       (Boolean(state.quota?.blocked) ||
         (res?.is_error && looksLikeQuotaText(String(res.result ?? ''))) ||
         (!res && looksLikeQuotaText(state.stderrTail)));
@@ -1324,6 +1459,11 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       });
       this.log(taskId, 'error', reason);
     } else if (succeeded) {
+      // Cổng skill đã giữ lại hết số lần mà nhân viên vẫn không dùng skill nộp bài: nói rõ trong bài nộp để Trưởng nhóm biết mà xét.
+      if (gateBypassed(this.gateDir(taskId))) {
+        this.log(taskId, 'warn', 'Nộp bài mà không dùng skill bắt buộc trước khi nộp, dù đã bị nhắc.');
+        res.result = `${res.result ?? ''}\n\n(Hệ thống: nhân viên nộp bài mà KHÔNG dùng skill bắt buộc trước khi nộp, dù đã bị nhắc. Hãy tự kiểm chứng kỹ.)`;
+      }
       let changedFiles = [];
       try {
         const committed = await commitWorktree({
@@ -1381,6 +1521,10 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       if (state.timedOut) {
         reason = `Quá thời gian cho phép (${this.timeoutLabel(task)}).`;
         failureCode = 'timeout';
+      } else if (deniedStop) {
+        const commands = res.denied_commands?.length ? res.denied_commands.map((c) => `\`${shorten(c, 120)}\``).join(', ') : 'một lệnh shell';
+        reason = `${state.engine.label} dừng phiên giữa chừng vì ${commands} không nằm trong danh sách lệnh được phép.`;
+        failureCode = 'denied';
       } else if (res) {
         reason = `Kết thúc không thành công (${res.subtype ?? 'lỗi'}${res.terminal_reason ? `, ${res.terminal_reason}` : ''}): ${shorten(String(res.result ?? ''), 300)}`;
         failureCode = res.subtype === 'error_max_turns' ? 'max_turns' : 'error_result';
@@ -1400,7 +1544,20 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       }
       // Hết lượt hoặc quá giờ mà chưa nộp bài: thường chỉ thiếu đoạn cuối (hai việc lỗi đầu tiên trên web96 đều đã viết xong phần chính
       // ở lượt 31/30). Lưu tạm phần đã làm rồi tự cho làm tiếp đúng phiên cũ MỘT lần, có thêm lượt và lời nhắc ưu tiên nộp bài.
-      const unfinished = failureCode === 'max_turns' || failureCode === 'timeout';
+      const unfinished = failureCode === 'max_turns' || failureCode === 'timeout' || failureCode === 'denied';
+      // Lệnh bị từ chối: nhân viên chưa làm xong, chỉ bị cắt ngang. Lưu tạm phần đã làm rồi cho làm tiếp đúng phiên đó, kèm lời dặn
+      // tránh đúng lệnh vừa bị từ chối (nhắc trong AGENTS.md là chưa đủ: việc #414/#415 vẫn gọi node -e).
+      if (this.canContinueAfterDenied(task, failureCode, leadRun)) {
+        await this.saveDraft(task, project, state);
+        this.update(taskId, {
+          ...totals, status: 'queued', denied_continues: task.denied_continues + 1, turns: res?.num_turns ?? task.turns,
+          system_note: deniedNote(res?.denied_commands ?? [], project?.allowedCommands ?? []),
+        });
+        this.log(taskId, 'warn', `${reason} Chưa nộp bài: tự cho làm tiếp đúng phiên (lần ${task.denied_continues + 1}/${MAX_DENIED_CONTINUES}) và dặn không chạy lại lệnh đó.`);
+        if (!this.stopped) await this.notifyJobs(taskId);
+        this.schedule();
+        return;
+      }
       if (this.canAutoContinue(task, failureCode, leadRun)) {
         await this.saveDraft(task, project, state);
         this.update(taskId, { ...totals, status: 'queued', auto_continues: task.auto_continues + 1, turns: res?.num_turns ?? task.turns });
@@ -1421,7 +1578,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
           partial: 1,
           failure_code: failureCode,
           error: null,
-          result: `(BÀI NỘP CHƯA XONG. ${reason.trim()} Nhân viên đã được cho làm tiếp ${task.auto_continues} lần. Phần đã làm nằm trên nhánh; Trưởng nhóm quyết định.)\n\nLời cuối của nhân viên:\n${last || '(không có)'}`,
+          result: `(BÀI NỘP CHƯA XONG. ${reason.trim()} Nhân viên đã được cho làm tiếp ${task.auto_continues + task.denied_continues} lần. Phần đã làm nằm trên nhánh; Trưởng nhóm quyết định.)\n\nLời cuối của nhân viên:\n${last || '(không có)'}`,
           changed_files: JSON.stringify(changedFiles),
           turns: res?.num_turns ?? task.turns,
           finished_at: now,
@@ -1507,6 +1664,12 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     return !leadRun && failureCode === 'crash' && task.auto_retries < 1 && Boolean(task.session_id) && Boolean(task.worktree) && fs.existsSync(task.worktree);
   }
 
+  /** agy dừng phiên vì lệnh bị từ chối: tự cho làm tiếp đúng phiên đó tối đa MAX_DENIED_CONTINUES lần (xem finalize). */
+  canContinueAfterDenied(task, failureCode, leadRun) {
+    return !leadRun && failureCode === 'denied' && task.denied_continues < MAX_DENIED_CONTINUES
+      && Boolean(task.session_id) && Boolean(task.worktree) && fs.existsSync(task.worktree);
+  }
+
   /** Hết lượt hoặc quá giờ: tự cho làm tiếp đúng phiên cũ một lần (xem finalize). Cần còn phiên và thư mục làm việc. */
   canAutoContinue(task, failureCode, leadRun) {
     return !leadRun && (failureCode === 'max_turns' || failureCode === 'timeout') && task.auto_continues < 1
@@ -1549,7 +1712,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
    */
   escalationFor(task, res) {
     if (res?.subtype !== 'error_max_turns') return null;
-    if (task.level_source === 'user' || task.escalations >= 1 || !task.session_id) return null;
+    if (!['auto', 'lead'].includes(task.level_source) || task.escalations >= 1 || !task.session_id) return null;
     return nextTier(task.model);
   }
 

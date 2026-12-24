@@ -1,34 +1,37 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api, reloadForLogin } from '@/lib/api';
-import { EPIC_STATUS_LABEL, JOB_STATUS_LABEL } from '@/lib/format';
+import { EPIC_STATUS_LABEL, JOB_STATUS_LABEL, liveUsage } from '@/lib/format';
 import { chime, newKeys, notifyMessage, readNotifyMode, readSoundPreference, titleFor, writeNotifyMode, writeSoundPreference, type NotifyMode } from '@/lib/notify';
 import { disableNotifications, enableNotifications, notificationsSupported, resyncPush, showLocalNotification } from '@/lib/push';
 import { ownerRequests } from '@/office/status';
-import { setTheme, useTheme } from '@/lib/theme';
-import type { AppState, CompanyState, EngineInfo, Epic, Job, Task, TaskEvent } from '@/lib/types';
+import { setThemeSmoothly, useTheme } from '@/lib/theme';
+import type { AppState, CompanyState, EngineInfo, Epic, Job, ProjectEntry, Task, TaskEvent, TeamSummary } from '@/lib/types';
 import Board from './Board';
 import EpicDetail from './EpicDetail';
 import EnginesPanel from './EnginesPanel';
 import EpicForm from './EpicForm';
 import FeedPanel from './FeedPanel';
+import ProjectsPanel from './ProjectsPanel';
+import type { ChatMessage } from '@/lib/chat';
 import JobDetail from './JobDetail';
-import JobForm from './JobForm';
 import QuotaPanel from './QuotaPanel';
 import Report from './Report';
 import Schedules from './Schedules';
 import TaskDetail from './TaskDetail';
-import TaskForm from './TaskForm';
 import TeamLoadPanel from './TeamLoadPanel';
 import WorkPanel, { type Crumb } from './WorkPanel';
-import { Drawer, Icon, Overlay, type IconName } from './ui';
+import MenuBar, { type Menu } from './MenuBar';
+import Window, { SIDE_FULL, SIDE_MINI, useCompact, type WindowSize } from './Window';
+import Sidebar, { type SideItem } from './Sidebar';
+import { Icon, type IconName } from './ui';
 
-// Cảnh 3D chỉ chạy ở trình duyệt và khá nặng (three.js) nên chỉ tải khi bạn mở tab này.
-const Office3D = dynamic(() => import('./Office3D'), {
+// Văn phòng vẽ bằng canvas nên chỉ chạy ở trình duyệt.
+const Office = dynamic(() => import('./Office'), {
   ssr: false,
-  loading: () => <div className="stage-loading" role="status">Đang tải văn phòng 3D...</div>,
+  loading: () => <div className="stage-loading" role="status">Đang tải văn phòng...</div>,
 });
 
 const MAX_EVENTS_PER_TASK = 600;
@@ -51,18 +54,50 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : 'Có lỗi xảy ra.';
 }
 
-type Mode = 'epic' | 'job' | 'task';
-type Panel = 'work' | 'board' | 'load' | 'schedules' | 'report' | 'usage' | 'engines' | null;
+type WinId = 'projects' | 'work' | 'board' | 'load' | 'schedules' | 'report' | 'usage' | 'engines' | 'feed' | 'add';
 type EpicAction = 'approve-plan' | 'reject-plan' | 'approve-result' | 'reject-result' | 'stop';
 
-const NAV: { id: Exclude<Panel, null>; label: string; icon: IconName }[] = [
+const NO_TEAMS: TeamSummary[] = [];
+
+/** Tên trên thanh tiêu đề và cỡ lần đầu của từng cửa sổ. */
+const WINDOWS: Record<WinId, { title: string; size: WindowSize }> = {
+  projects: { title: 'Dự án', size: { w: 760, h: 560 } },
+  work: { title: 'Công việc', size: { w: 1080, h: 700 } },
+  board: { title: 'Bảng kanban', size: { w: 1120, h: 640 } },
+  load: { title: 'Tải của team', size: { w: 820, h: 620 } },
+  schedules: { title: 'Mẫu và việc định kỳ', size: { w: 820, h: 620 } },
+  report: { title: 'Báo cáo', size: { w: 840, h: 620 } },
+  usage: { title: 'Mức dùng hạn mức', size: { w: 480, h: 390 } },
+  engines: { title: 'Liên kết AI', size: { w: 740, h: 620 } },
+  feed: { title: 'Tin nhắn', size: { w: 900, h: 660 } },
+  add: { title: 'Thêm công việc', size: { w: 580, h: 430 } },
+};
+
+/** Hai nhóm mục trên thanh bên; màn hình hẹp thì tất cả nằm trên dock. */
+const NAV_GROUPS: { title: string; ids: WinId[] }[] = [
+  { title: 'Làm việc', ids: ['work', 'board', 'load', 'schedules'] },
+  { title: 'Theo dõi', ids: ['feed', 'report', 'usage', 'engines'] },
+];
+const MINI_KEY = 'my-company.sidebar';
+
+const NAV: { id: WinId; label: string; icon: IconName }[] = [
   { id: 'work', label: 'Công việc', icon: 'work' },
-  { id: 'board', label: 'Bảng kanban', icon: 'board' },
-  { id: 'load', label: 'Tải của team', icon: 'users' },
+  { id: 'board', label: 'Kanban', icon: 'board' },
+  { id: 'load', label: 'Tải team', icon: 'users' },
   { id: 'schedules', label: 'Mẫu & lịch', icon: 'calendar' },
   { id: 'report', label: 'Báo cáo', icon: 'report' },
   { id: 'usage', label: 'Mức dùng', icon: 'gauge' },
+  { id: 'engines', label: 'Liên kết AI', icon: 'link' },
+  { id: 'feed', label: 'Tin nhắn', icon: 'chat' },
 ];
+
+/** "Th 4, 23/12 02:43" cho góc phải thanh menu. */
+function menuClock(ms: number): string {
+  const d = new Date(ms);
+  const day = d.getDay() === 0 ? 'CN' : `Th ${d.getDay() + 1}`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${day}, ${d.getDate()}/${d.getMonth() + 1}  ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 export default function Dashboard() {
   const [app, setApp] = useState<AppState | null>(null);
@@ -71,15 +106,18 @@ export default function Dashboard() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [epics, setEpics] = useState<Epic[]>([]);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
-  const [panel, setPanel] = useState<Panel>(null);
-  const [adding, setAdding] = useState(false);
-  const [feedOpen, setFeedOpen] = useState(false);
+  // Các cửa sổ đang mở, xếp từ dưới lên trên (phần tử cuối nằm trên cùng). `min` là đã thu xuống dock.
+  const [wins, setWins] = useState<{ id: WinId; min: boolean }[]>([]);
+  const [projects, setProjects] = useState<ProjectEntry[] | null>(null);
+  const [canAdd, setCanAdd] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [projectError, setProjectError] = useState<string | null>(null);
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const [needsOpen, setNeedsOpen] = useState(false);
-  const [barOpen, setBarOpen] = useState(false);
+  const [sideMini, setSideMini] = useState(true);
+  const compact = useCompact();
   const [stopArmed, setStopArmed] = useState(false);
-  const barRef = useRef<HTMLElement>(null);
   const theme = useTheme();
-  const [mode, setMode] = useState<Mode>('epic');
   const [selectedEpicId, setSelectedEpicId] = useState<number | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
@@ -104,24 +142,32 @@ export default function Dashboard() {
     };
   }, []);
 
+  // Thanh bên nhớ dạng thu gọn hay mở rộng trên máy này; lần đầu thì mở ra để thấy tên các mục.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        setSideMini(window.localStorage.getItem(MINI_KEY) === 'mini');
+      } catch {
+        setSideMini(false);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  const changeMini = (mini: boolean) => {
+    setSideMini(mini);
+    try {
+      window.localStorage.setItem(MINI_KEY, mini ? 'mini' : 'full');
+    } catch {
+      // trình duyệt chặn lưu trữ: chỉ không nhớ được lựa chọn
+    }
+  };
+
   // Nút Dừng tất cả cần bấm hai lần; không bấm lần hai trong vài giây thì tự thôi.
   useEffect(() => {
     if (!stopArmed) return undefined;
     const timer = setTimeout(() => setStopArmed(false), 3500);
     return () => clearTimeout(timer);
   }, [stopArmed]);
-
-  // Thanh công cụ mở bằng chạm (điện thoại) thì bấm ra ngoài là đóng.
-  useEffect(() => {
-    if (!barOpen) return undefined;
-    const close = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (barRef.current?.contains(target) || (target as HTMLElement).closest?.('.edge')) return;
-      setBarOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, [barOpen]);
 
   useEffect(() => {
     const timer = setTimeout(() => setSound(readSoundPreference()), 0);
@@ -196,6 +242,15 @@ export default function Dashboard() {
     }
   }, []);
 
+  const openWindow = useCallback((id: WinId) => setWins((prev) => [...prev.filter((w) => w.id !== id), { id, min: false }]), []);
+  const closeWindow = useCallback((id: WinId) => setWins((prev) => prev.filter((w) => w.id !== id)), []);
+  const toggleSound = () => {
+    const next = !sound;
+    setSound(next);
+    writeSoundPreference(next);
+    if (next) chime();
+  };
+
   const refresh = useCallback(async () => {
     try {
       const [state, list, jobList, epicList] = await Promise.all([
@@ -219,6 +274,49 @@ export default function Dashboard() {
     const timer = setTimeout(() => void refresh(), 0);
     return () => clearTimeout(timer);
   }, [refresh]);
+
+  // Dự án: danh sách để hiện trên thanh menu và cửa sổ Dự án. Chuyển dự án thì máy chủ đóng rồi mở lại, trang chờ xong tự tải lại.
+  const loadProjects = useCallback(async () => {
+    try {
+      const data = await api<{ projects: ProjectEntry[]; canAdd: boolean }>('/api/projects');
+      setProjects(data.projects);
+      setCanAdd(data.canAdd);
+    } catch {
+      setProjects([]);
+    }
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(() => void loadProjects(), 0);
+    return () => clearTimeout(timer);
+  }, [loadProjects]);
+
+  const openProject = useCallback(async (project: ProjectEntry) => {
+    setProjectError(null);
+    try {
+      const { opening } = await api<{ opening: boolean }>(`/api/projects/${project.id}/open`, { method: 'POST' });
+      if (!opening) return;
+      setSwitchingTo(project.name);
+      for (let i = 0; i < 120; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const state = await api<AppState>('/api/state').catch(() => null);
+        if (state?.project.id === project.id && !state.project.problem) return window.location.reload();
+        if (state?.notice) throw new Error(state.notice);
+      }
+      throw new Error('Công ty chưa mở lại được. Xem cửa sổ dòng lệnh đang chạy công ty để biết lý do.');
+    } catch (err) {
+      setSwitchingTo(null);
+      setProjectError(errorText(err));
+      openWindow('projects');
+    }
+  }, [openWindow]);
+
+  // Chưa có dự án dùng được: mở sẵn cửa sổ Dự án để chọn thư mục.
+  const noProject = Boolean(app?.project.problem);
+  useEffect(() => {
+    if (!noProject) return undefined;
+    const timer = setTimeout(() => openWindow('projects'), 0);
+    return () => clearTimeout(timer);
+  }, [noProject, openWindow]);
 
   // Các AI đã liên kết và model thật của chúng (hiện trong văn phòng, form giao việc, trang Liên kết AI). Không có thì UI vẫn chạy như cũ.
   const loadEngines = useCallback(async (fresh = false) => {
@@ -307,18 +405,10 @@ export default function Dashboard() {
     }
   }, []);
 
-  const selectLooseTask = useCallback(
-    (id: number) => {
-      setSelectedEpicId(null);
-      setSelectedJobId(null);
-      void selectTask(id);
-    },
-    [selectTask],
-  );
 
   const openTaskFromAnywhere = useCallback(
     (id: number) => {
-      setPanel('work');
+      openWindow('work');
       setNeedsOpen(false);
       const task = tasks.find((t) => t.id === id);
       if (task?.job_id) {
@@ -334,7 +424,17 @@ export default function Dashboard() {
       }
       void selectTask(id);
     },
-    [tasks, jobs, selectTask],
+    [tasks, jobs, selectTask, openWindow],
+  );
+
+  /** Từ tin nhắn: tin của Giám đốc mở thẳng trang yêu cầu (có báo cáo), tin trong team mở lượt làm việc đó. */
+  const openFromChat = useCallback(
+    (m: ChatMessage) => {
+      if (!m.epicId) return openTaskFromAnywhere(m.taskId);
+      openWindow('work');
+      void selectEpic(m.epicId);
+    },
+    [openTaskFromAnywhere, openWindow, selectEpic],
   );
 
   const act = useCallback(async (path: string, body?: unknown) => {
@@ -361,7 +461,7 @@ export default function Dashboard() {
     () => [...tasks.map((t) => `${t.id}:${t.status}`), ...jobs.map((j) => `j${j.id}:${j.status}`), ...epics.map((e) => `e${e.id}:${e.status}`)].join(','),
     [tasks, jobs, epics],
   );
-  // Dòng nhật ký công cụ gần nhất của từng việc đang chạy: văn phòng 3D dựa vào đây để biết ai đang đọc code, ai đang chạy lệnh.
+  // Dòng nhật ký công cụ gần nhất của từng việc đang chạy: văn phòng dựa vào đây để biết ai đang đọc code, ai đang chạy lệnh.
   const lastTool = useMemo(() => {
     const out: Record<number, string> = {};
     for (const t of tasks) {
@@ -386,12 +486,13 @@ export default function Dashboard() {
     return { epic, job, task: selectedTask };
   }, [epics, jobs, selectedEpic, selectedJob, selectedTask]);
   const activeCount = company ? company.running.length : 0;
+  const minute = Math.floor(now / 60_000);
   const usagePct = useMemo(() => {
-    const values = Object.values(company?.rateLimit?.windows ?? {}).map((w) => w.utilization).filter((u): u is number => u !== null);
+    // Hạn mức đã hồi từ lúc đo thì không hiện số cũ nữa.
+    const values = Object.values(company?.rateLimit?.windows ?? {}).map((w) => liveUsage(w, minute * 60_000)).filter((u) => u !== null && !u.reset).map((u) => u?.used ?? 0);
     return values.length ? Math.round(Math.max(...values) * 100) : null;
-  }, [company]);
+  }, [company, minute]);
   const blocked = Boolean(app?.configError) || app?.teams.length === 0;
-  const workTeams = app?.teams.filter((t) => t.lead && t.members.some((m) => !m.isLead)) ?? [];
 
   // Thông báo khi có việc chờ chính bạn: số trên tiêu đề tab, và một tiếng chuông cho việc MỚI (không rung chuông cho thứ đã chờ sẵn lúc mở trang).
   const requestKeys = useMemo(() => requests.map((r) => `${r.kind}:${r.id}:${r.status}`), [requests]);
@@ -415,16 +516,122 @@ export default function Dashboard() {
     }
   }, [app, requestKeys, requests, sound, notifyMode]);
 
-  const openPanel = (id: Panel) => {
+  const openPanel = (id: WinId) => {
     setNeedsOpen(false);
-    setPanel(id);
+    openWindow(id);
+  };
+  const activeId = wins.findLast((w) => !w.min)?.id ?? null;
+  const isOpen = (id: WinId) => wins.some((w) => w.id === id);
+  const windowProps = (id: WinId) => {
+    const order = wins.findIndex((w) => w.id === id);
+    return {
+      id, ...WINDOWS[id], order,
+      active: activeId === id,
+      minimized: wins[order]?.min ?? false,
+      onFocus: () => openWindow(id),
+      onClose: () => closeWindow(id),
+      onMinimize: () => setWins((prev) => prev.map((w) => (w.id === id ? { id, min: true } : w))),
+    };
   };
 
+  async function quit() {
+    if (!window.confirm(activeCount > 0 ? `${activeCount} người đang làm việc. Tắt bây giờ thì lần mở sau họ làm tiếp. Tắt hẳn?` : 'Tắt hẳn My Company?')) return;
+    try {
+      await api('/api/quit', { method: 'POST' });
+      window.close();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  const notifyLabel = notifyMode === 'push' ? 'Thông báo khi có việc chờ' : notifyMode === 'local' ? 'Thông báo khi mở trang' : 'Thông báo khi có việc chờ';
+  const menus: Menu[] = [
+    {
+      id: 'app', label: 'My Company',
+      groups: [
+        [{ label: 'Liên kết AI...', onSelect: () => openPanel('engines') }, { label: 'Mức dùng hạn mức...', onSelect: () => openPanel('usage') }],
+        remote ? [{ label: 'Đăng xuất', onSelect: () => void logout() }] : [],
+        !remote && app?.desktop ? [{ label: 'Tắt hẳn My Company', hint: 'Đóng cửa sổ thì công ty vẫn chạy ngầm. Mục này mới dừng hẳn; việc đang làm dở sẽ làm tiếp ở lần mở sau.', onSelect: () => void quit() }] : [],
+      ],
+    },
+    {
+      id: 'project', label: !app ? 'Dự án' : noProject ? 'Chưa có dự án' : app.project.name, icon: 'folder',
+      groups: [
+        (projects ?? []).map((p) => ({ label: p.name, checked: p.current && !noProject, disabled: p.missing, hint: p.root, onSelect: () => { if (!p.current || noProject) void openProject(p); } })),
+        [
+          ...(canAdd ? [{ label: 'Thêm thư mục...', onSelect: () => { setPicking(true); openPanel('projects'); } }] : []),
+          { label: 'Quản lý dự án...', onSelect: () => { setPicking(false); openPanel('projects'); } },
+        ],
+      ],
+    },
+    {
+      id: 'work', label: 'Công việc',
+      groups: [
+        [{ label: 'Thêm công việc...', onSelect: () => openPanel('add') }],
+        [
+          { label: 'Danh sách công việc', onSelect: () => openPanel('work') },
+          { label: 'Bảng kanban', onSelect: () => openPanel('board') },
+          { label: 'Mẫu và việc định kỳ', onSelect: () => openPanel('schedules') },
+        ],
+      ],
+    },
+    {
+      id: 'company', label: 'Công ty',
+      groups: [
+        company ? [
+          { label: 'Tạm dừng nhận việc mới', checked: company.manualPause, hint: 'Nhường chỗ: việc đang làm vẫn chạy tiếp, chỉ không nhận việc mới', onSelect: () => void act('/api/pause', { paused: !company.manualPause }) },
+          ...(company.techAuto !== undefined ? [{ label: 'Team Kỹ thuật tự cứu việc lỗi', checked: company.techAuto, hint: 'Việc lỗi mà hệ thống tự cứu không được, và xung đột khi gộp nhánh, tự chuyển cho Team Kỹ thuật (opus, tốn hạn mức hơn). Tắt thì việc lỗi về thẳng tay bạn.', onSelect: () => void act('/api/tech-auto', { on: !company.techAuto }) }] : []),
+        ] : [],
+        [
+          { label: 'Tải của team', onSelect: () => openPanel('load') },
+          { label: 'Tin nhắn giữa các nhân viên', onSelect: () => openPanel('feed') },
+          { label: 'Báo cáo tuần', onSelect: () => openPanel('report') },
+        ],
+      ],
+    },
+    {
+      id: 'view', label: 'Hiển thị',
+      groups: [
+        [
+          { label: 'Giao diện sáng, ban ngày', checked: theme === 'light', onSelect: () => setThemeSmoothly('light') },
+          { label: 'Giao diện tối, ban đêm', checked: theme === 'dark', onSelect: () => setThemeSmoothly('dark') },
+        ],
+        [
+          { label: 'Chuông khi có việc chờ', checked: sound, onSelect: toggleSound },
+          { label: notifyLabel, checked: notifyMode !== 'off', disabled: notifyBusy, onSelect: () => void toggleNotify() },
+          ...(notifyMode === 'push' ? [{ label: 'Gửi thử thông báo', disabled: notifyBusy, onSelect: () => void testNotify() }] : []),
+        ],
+      ],
+    },
+    {
+      id: 'window', label: 'Cửa sổ',
+      groups: [
+        [
+          { label: 'Thu nhỏ tất cả', disabled: activeId === null, onSelect: () => setWins((prev) => prev.map((w) => ({ ...w, min: true }))) },
+          { label: 'Đóng tất cả', disabled: wins.length === 0, onSelect: () => setWins([]) },
+        ],
+        wins.map((w) => ({ label: WINDOWS[w.id].title, checked: w.id === activeId, onSelect: () => openPanel(w.id) })),
+      ],
+    },
+  ];
+
+  const pressStop = () => {
+    if (!stopArmed) return setStopArmed(true);
+    setStopArmed(false);
+    return void act('/api/stop-all');
+  };
+  const badgeOf = (id: WinId): SideItem['badge'] => {
+    if (id === 'work' && requests.length > 0) return { text: String(requests.length), tone: 'alert', label: `${requests.length} việc cần bạn quyết` };
+    if (id === 'usage' && usagePct !== null) return { text: `${usagePct}%`, tone: usagePct >= 90 ? 'alert' : usagePct >= 70 ? 'warm' : 'calm', label: `Đã dùng ${usagePct}% hạn mức` };
+    return null;
+  };
+  const statusText = company?.manualPause ? 'Đang tạm dừng' : company ? `${activeCount}/${company.maxConcurrent} người đang làm` : connected ? 'Đã kết nối' : 'Mất kết nối';
+
   return (
-    <main className="shell">
+    <main className="shell" style={{ '--side-w': compact ? '0px' : `${sideMini ? SIDE_MINI : SIDE_FULL}px` } as CSSProperties}>
       <div className="stage">
         {app ? (
-          <Office3D
+          <Office
             teams={app.teams}
             tasks={tasks}
             jobs={jobs}
@@ -433,6 +640,7 @@ export default function Dashboard() {
             engines={engines}
             pausedUntil={company?.pausedUntil ?? 0}
             now={now}
+            sideMini={sideMini}
             onOpenTask={openTaskFromAnywhere}
           />
         ) : (
@@ -440,108 +648,28 @@ export default function Dashboard() {
         )}
       </div>
 
-      <div className="edge">
+      <MenuBar menus={menus}>
+        <span className={`live ${connected ? 'on' : 'off'}`} title={connected ? 'Đã kết nối với máy chủ' : 'Mất kết nối với máy chủ'}>
+          <span className="live-dot" aria-hidden="true" />
+          {company?.manualPause ? 'Đang tạm dừng' : company ? `${activeCount}/${company.maxConcurrent} đang làm` : connected ? 'Đã kết nối' : 'Mất kết nối'}
+          {company && company.queued > 0 && `, ${company.queued} chờ`}
+        </span>
+        <button type="button" className="hbtn" aria-pressed={sound} aria-label={sound ? 'Chuông: bật' : 'Chuông: tắt'} title={sound ? 'Chuông: bật (kêu khi có việc chờ bạn quyết)' : 'Chuông: tắt'} onClick={toggleSound}>
+          <Icon name={sound ? 'volume' : 'volumeOff'} size={17} />
+        </button>
         <button
           type="button"
-          className="edge-handle"
-          aria-label="Thanh công cụ"
-          aria-expanded={barOpen}
-          onClick={() => setBarOpen((v) => !v)}
-        />
-      </div>
-      <header className="topbar" data-open={barOpen} ref={barRef}>
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true"><Icon name="building" size={18} /></span>
-          <div className="brand-text">
-            <strong>My Company</strong>
-            <span className="muted">{app ? `${app.project.name}${app.project.stack.length ? ` · ${app.project.stack.join(', ')}` : ''}` : 'Đang tải...'}</span>
-          </div>
-        </div>
-
-        <nav className="topnav" aria-label="Chức năng">
-          {NAV.map((item) => (
-            <button key={item.id} type="button" className="hbtn" aria-pressed={panel === item.id} title={item.label} onClick={() => openPanel(item.id)}>
-              <Icon name={item.icon} />
-              <span className="hbtn-label">{item.label}</span>
-              {item.id === 'usage' && usagePct !== null && <span className={`hbtn-badge ${usagePct >= 90 ? 'hot' : usagePct >= 70 ? 'warm' : ''}`}>{usagePct}%</span>}
-            </button>
-          ))}
-        </nav>
-
-        <div className="toolbar">
-          <span className={`live ${connected ? 'on' : 'off'}`} title={connected ? 'Đã kết nối với máy chủ' : 'Mất kết nối với máy chủ'}>
-            <span className="live-dot" aria-hidden="true" />
-            {company ? `${activeCount}/${company.maxConcurrent} đang làm · ${company.queued} chờ` : connected ? 'Đã kết nối' : 'Mất kết nối'}
-          </span>
-          {company && (
-            <button
-              type="button"
-              className="hbtn"
-              aria-pressed={company.manualPause}
-              title={company.manualPause ? 'Tiếp tục nhận việc mới' : 'Nhường chỗ: tạm dừng nhận việc mới, việc đang làm vẫn chạy tiếp'}
-              onClick={() => void act('/api/pause', { paused: !company.manualPause })}
-            >
-              <Icon name={company.manualPause ? 'play' : 'pause'} />
-              <span className="hbtn-label">{company.manualPause ? 'Tiếp tục nhận việc' : 'Nhường chỗ'}</span>
-            </button>
-          )}
-          {company && company.techAuto !== undefined && (
-            <button
-              type="button"
-              className="hbtn"
-              aria-pressed={company.techAuto}
-              title={company.techAuto
-                ? 'Đang bật: việc lỗi mà hệ thống tự cứu không được, và xung đột khi gộp nhánh, tự chuyển cho Team Kỹ thuật (opus, tốn hạn mức hơn). Bấm để tắt.'
-                : 'Đang tắt: việc lỗi về thẳng tay bạn (vẫn bấm "Chuyển cho Kỹ thuật" được). Bấm để bật tự chuyển.'}
-              onClick={() => void act('/api/tech-auto', { on: !company.techAuto })}
-            >
-              <Icon name="wrench" />
-              <span className="hbtn-label">{company.techAuto ? 'Kỹ thuật: tự cứu' : 'Kỹ thuật: tắt'}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="hbtn icon-only"
-            aria-pressed={sound}
-            aria-label={sound ? 'Chuông: bật' : 'Chuông: tắt'}
-            title={sound ? 'Chuông: bật (kêu khi có việc chờ bạn quyết)' : 'Chuông: tắt'}
-            onClick={() => { const next = !sound; setSound(next); writeSoundPreference(next); if (next) chime(); }}
-          >
-            <Icon name={sound ? 'volume' : 'volumeOff'} />
-          </button>
-          <button
-            type="button"
-            className="hbtn icon-only"
-            aria-pressed={notifyMode !== 'off'}
-            disabled={notifyBusy}
-            aria-label={notifyMode === 'push' ? 'Thông báo: bật' : notifyMode === 'local' ? 'Thông báo: bật (khi mở trang)' : 'Thông báo: tắt'}
-            title={notifyMode === 'off' ? 'Bật thông báo khi có việc chờ bạn quyết, kể cả lúc đã đóng trang (cần cho phép trong trình duyệt)' : notifyMode === 'push' ? 'Thông báo: bật. Bấm để tắt' : 'Thông báo: bật khi mở trang. Bấm để tắt'}
-            onClick={() => void toggleNotify()}
-          >
-            <Icon name={notifyMode === 'off' ? 'bellOff' : 'bell'} />
-          </button>
-          {notifyMode === 'push' && (
-            <button type="button" className="hbtn" disabled={notifyBusy} onClick={() => void testNotify()}>
-              <Icon name="bell" />
-              <span className="hbtn-label">Gửi thử</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="hbtn icon-only"
-            aria-label={theme === 'dark' ? 'Chuyển sang giao diện sáng (cảnh ban ngày)' : 'Chuyển sang giao diện tối (cảnh ban đêm)'}
-            title={theme === 'dark' ? 'Giao diện sáng, cảnh ban ngày' : 'Giao diện tối, cảnh ban đêm'}
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          >
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-          </button>
-          {remote && (
-            <button type="button" className="hbtn icon-only" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => void logout()}>
-              <Icon name="logout" />
-            </button>
-          )}
-        </div>
-      </header>
+          className="hbtn"
+          aria-pressed={notifyMode !== 'off'}
+          disabled={notifyBusy}
+          aria-label={notifyMode === 'push' ? 'Thông báo: bật' : notifyMode === 'local' ? 'Thông báo: bật (khi mở trang)' : 'Thông báo: tắt'}
+          title={notifyMode === 'off' ? 'Bật thông báo khi có việc chờ bạn quyết, kể cả lúc đã đóng trang (cần cho phép trong trình duyệt)' : 'Thông báo: bật. Bấm để tắt'}
+          onClick={() => void toggleNotify()}
+        >
+          <Icon name={notifyMode === 'off' ? 'bellOff' : 'bell'} size={17} />
+        </button>
+        {now > 0 && <time className="clock">{menuClock(now)}</time>}
+      </MenuBar>
 
       {requests.length > 0 && (
         <section className="needs-wrap" aria-label="Cần bạn quyết">
@@ -559,7 +687,7 @@ export default function Dashboard() {
                     className="need"
                     onClick={() => {
                       setNeedsOpen(false);
-                      setPanel('work');
+                      openWindow('work');
                       if (r.kind === 'epic') void selectEpic(r.id);
                       else if (r.kind === 'job') void selectJob(r.id);
                       else openTaskFromAnywhere(r.id);
@@ -591,7 +719,7 @@ export default function Dashboard() {
         )}
         {app && !connected && <p className="toast toast-error"><Icon name="alert" size={18} /><span>Mất kết nối với máy chủ, đang thử nối lại...</span></p>}
         {app?.configError && <p className="toast toast-error"><Icon name="alert" size={18} /><span>Cấu hình lỗi: {app.configError}</span></p>}
-        {app && !app.project.hasProfile && (
+        {app && !noProject && !app.project.hasProfile && (
           <p className="toast toast-warn">
             <Icon name="alert" size={18} />
             <span>Chưa có hồ sơ dự án. Chạy <code>npm run init</code> để tạo bản nháp tại <code>local/project.md</code>, sửa lại, rồi giao việc. Không có hồ sơ thì nhân viên không chạy được lệnh nào (kể cả test).</span>
@@ -600,64 +728,86 @@ export default function Dashboard() {
         {company?.manualPause && <p className="toast toast-warn"><Icon name="pause" size={18} /><span>Đang tạm dừng nhận việc mới. Các việc đang làm vẫn chạy tiếp.</span></p>}
       </div>
 
-      <footer className="dock" aria-label="Thao tác chính">
-        <button type="button" className="dock-btn" aria-pressed={panel === 'engines'} title="Liên kết AI" onClick={() => openPanel('engines')}>
-          <Icon name="link" />
-          <span>Liên kết AI</span>
-        </button>
-        <button type="button" className="dock-btn" aria-pressed={feedOpen} onClick={() => setFeedOpen((v) => !v)}>
-          <Icon name="chat" />
-          <span>Tin nhắn</span>
-        </button>
-        <button type="button" className="dock-btn dock-primary" onClick={() => setAdding(true)}>
-          <Icon name="plus" />
-          <span>Thêm công việc</span>
-        </button>
-        <button
-          type="button"
-          className={`dock-btn dock-danger ${stopArmed ? 'armed' : ''}`}
-          title="Dừng mọi việc đang chạy và đang chờ. Bấm hai lần để xác nhận."
-          onClick={() => {
-            if (!stopArmed) return setStopArmed(true);
-            setStopArmed(false);
-            void act('/api/stop-all');
-          }}
-        >
-          <Icon name="stop" />
-          <span>{stopArmed ? 'Bấm lại để dừng hết' : 'Dừng tất cả'}</span>
-        </button>
-      </footer>
-
-      {feedOpen && (
-        <Drawer title="Tin nhắn giữa các nhân viên" onClose={() => setFeedOpen(false)}>
-          <FeedPanel signature={signature} onSelectTask={(id) => { setFeedOpen(false); openTaskFromAnywhere(id); }} />
-        </Drawer>
+      {!compact && (
+        <Sidebar
+          mini={sideMini}
+          onMini={changeMini}
+          status={statusText}
+          online={connected}
+          groups={NAV_GROUPS.map((g) => ({
+            title: g.title,
+            items: g.ids.map((id) => {
+              const item = NAV.find((n) => n.id === id) as (typeof NAV)[number];
+              return { ...item, active: activeId === id, open: isOpen(id), badge: badgeOf(id), onSelect: () => openPanel(id) };
+            }),
+          }))}
+          projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name, current: p.current && !noProject, disabled: p.missing, onSelect: () => { if (!p.current || noProject) void openProject(p); else openPanel('projects'); } }))}
+          onAddProject={canAdd ? () => { setPicking(true); openPanel('projects'); } : null}
+          onAddWork={() => openPanel('add')}
+          stop={{ armed: stopArmed, onPress: pressStop }}
+        />
       )}
 
-      {adding && (
-        <Overlay title="Thêm công việc" onClose={() => setAdding(false)}>
-          <div className="tabs" role="tablist" aria-label="Loại việc cần giao">
-            <button type="button" role="tab" aria-selected={mode === 'epic'} className={mode === 'epic' ? 'tab active' : 'tab'} onClick={() => setMode('epic')}>Yêu cầu cho công ty</button>
-            <button type="button" role="tab" aria-selected={mode === 'job'} className={mode === 'job' ? 'tab active' : 'tab'} onClick={() => setMode('job')}>Việc lớn cho 1 team</button>
-            <button type="button" role="tab" aria-selected={mode === 'task'} className={mode === 'task' ? 'tab active' : 'tab'} onClick={() => setMode('task')}>Việc lẻ</button>
+      {compact && (
+        <footer className="dock">
+          <nav className="dock-apps" aria-label="Chức năng">
+            {NAV.map((item) => (
+              <button key={item.id} type="button" className={`app-btn app-${item.id} ${isOpen(item.id) ? 'open' : ''}`} aria-pressed={activeId === item.id} onClick={() => openPanel(item.id)}>
+                <span className="app-icon"><Icon name={item.icon} size={24} /></span>
+                <span className="app-label">{item.label}</span>
+                {item.id === 'work' && requests.length > 0 && <span className="app-badge" aria-label={`${requests.length} việc cần bạn quyết`}>{requests.length}</span>}
+                {item.id === 'usage' && usagePct !== null && <span className={`app-badge ${usagePct >= 90 ? '' : usagePct >= 70 ? 'warm' : 'calm'}`}>{usagePct}%</span>}
+              </button>
+            ))}
+          </nav>
+          <div className="dock-actions" role="group" aria-label="Thao tác chính">
+            <button
+              type="button"
+              className={`app-btn app-stop ${stopArmed ? 'armed' : ''}`}
+              title="Dừng mọi việc đang chạy và đang chờ. Bấm hai lần để xác nhận."
+              onClick={pressStop}
+            >
+              <span className="app-icon"><Icon name="stop" size={24} /></span>
+              <span className="app-label">{stopArmed ? 'Bấm lại' : 'Dừng hết'}</span>
+            </button>
+            <button type="button" className="dock-add" onClick={() => openPanel('add')}>
+              <Icon name="plus" size={20} />
+              <span>Thêm công việc</span>
+            </button>
           </div>
-          {mode === 'epic' && <EpicForm disabled={blocked} onCreated={(epic) => { setEpics((prev) => upsertById(prev, epic)); setAdding(false); setPanel('work'); void selectEpic(epic.id); }} />}
-          {app && mode === 'job' && (
-            <JobForm teams={workTeams} disabled={blocked} onCreated={(job) => { setJobs((prev) => upsertById(prev, job)); setAdding(false); setPanel('work'); void selectJob(job.id); }} />
-          )}
-          {app && mode === 'task' && (
-            <TaskForm teams={app.teams} engines={engines} disabled={blocked} onCreated={(t) => { setTasks((prev) => upsertById(prev, t)); setAdding(false); setPanel('work'); selectLooseTask(t.id); }} />
-          )}
-        </Overlay>
+        </footer>
       )}
 
-      {panel === 'usage' && company && (
-        <Overlay title="Mức dùng hạn mức" onClose={() => setPanel(null)}>
-          <QuotaPanel company={company} now={now} />
-        </Overlay>
+      {isOpen('projects') && (
+        <Window {...windowProps('projects')} flush>
+          <ProjectsPanel projects={projects} canAdd={canAdd} picking={picking} onPicking={setPicking} error={projectError} onReload={() => void loadProjects()} onOpen={(p) => void openProject(p)} />
+        </Window>
       )}
-      {panel === 'engines' && (
-        <Overlay title="Liên kết AI" size="lg" onClose={() => setPanel(null)}>
+
+      {isOpen('feed') && (
+        <Window {...windowProps('feed')} flush>
+          <FeedPanel signature={signature} teams={app?.teams ?? NO_TEAMS} onOpen={openFromChat} />
+        </Window>
+      )}
+
+      {isOpen('add') && (
+        <Window {...windowProps('add')}>
+          <p className="add-project">
+            <Icon name="folder" size={17} />
+            <span>{noProject ? 'Chưa có dự án để giao việc' : <>Làm trên dự án <strong>{app?.project.name}</strong></>}</span>
+            <button type="button" className="linklike" onClick={() => { setPicking(noProject); openPanel('projects'); }}>{noProject ? 'Thêm thư mục' : 'Đổi dự án'}</button>
+          </p>
+          <EpicForm disabled={blocked} onCreated={(epic) => { setEpics((prev) => upsertById(prev, epic)); closeWindow('add'); openWindow('work'); void selectEpic(epic.id); }} />
+        </Window>
+      )}
+
+      {isOpen('usage') && company && (
+        <Window {...windowProps('usage')}>
+          <QuotaPanel company={company} now={now} />
+        </Window>
+      )}
+      {isOpen('engines') && (
+        <Window {...windowProps('engines')}>
           <EnginesPanel
             engines={engines}
             now={now}
@@ -667,38 +817,38 @@ export default function Dashboard() {
             }}
             onRecheck={() => loadEngines(true)}
           />
-        </Overlay>
+        </Window>
       )}
-      {panel === 'board' && app && (
-        <Overlay title="Bảng kanban" size="xl" onClose={() => setPanel(null)}>
+      {isOpen('board') && app && (
+        <Window {...windowProps('board')}>
           <Board tasks={tasks} teams={app.teams} onSelect={(t) => openTaskFromAnywhere(t.id)} />
-        </Overlay>
+        </Window>
       )}
-      {panel === 'load' && (
-        <Overlay title="Tải của team" size="lg" onClose={() => setPanel(null)}>
+      {isOpen('load') && (
+        <Window {...windowProps('load')}>
           <TeamLoadPanel signature={signature} />
-        </Overlay>
+        </Window>
       )}
-      {panel === 'report' && (
-        <Overlay title="Báo cáo" size="lg" onClose={() => setPanel(null)}>
+      {isOpen('report') && (
+        <Window {...windowProps('report')}>
           <Report signature={signature} />
-        </Overlay>
+        </Window>
       )}
-      {panel === 'schedules' && (
-        <Overlay title="Mẫu và việc định kỳ" size="lg" onClose={() => setPanel(null)}>
+      {isOpen('schedules') && (
+        <Window {...windowProps('schedules')}>
           <Schedules
             signature={signature}
             onOpenRun={(kind, id) => {
-              setPanel('work');
+              openWindow('work');
               if (kind === 'epic') void selectEpic(id);
               else void selectJob(id);
             }}
           />
-        </Overlay>
+        </Window>
       )}
 
-      {panel === 'work' && (
-        <Overlay title="Công việc" size="xl" onClose={() => setPanel(null)}>
+      {isOpen('work') && (
+        <Window {...windowProps('work')} flush>
           <WorkPanel
             epics={epics}
             jobs={jobs}
@@ -750,7 +900,14 @@ export default function Dashboard() {
               <TaskDetail task={null} events={[]} now={now} onStop={() => {}} />
             )}
           </WorkPanel>
-        </Overlay>
+        </Window>
+      )}
+
+      {switchingTo && (
+        <div className="switching" role="status">
+          <span className="switching-ring" aria-hidden="true" />
+          <strong>Đang mở {switchingTo}</strong>
+        </div>
       )}
     </main>
   );

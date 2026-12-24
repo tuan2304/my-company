@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { EPIC_STATUS_LABEL, JOB_STATUS_LABEL, STATUS_LABEL, TASK_KIND_LABEL } from '@/lib/format';
+import { DONE_NOT_OK, EPIC_STATUS_LABEL, JOB_STATUS_LABEL, STATUS_LABEL, TASK_KIND_LABEL, levelLine } from '@/lib/format';
 import type { Epic, Job, Task } from '@/lib/types';
 import { CHILD_PHASE_LABEL, jobPhase, splitByPhase } from '@/lib/work-groups';
+import Doc, { ReportPage } from './Doc';
 import FailurePanel from './FailurePanel';
 import IntegratePanel from './IntegratePanel';
 
@@ -28,11 +29,24 @@ function parseList(value: string | null): string[] {
   }
 }
 
+/** Các trạng thái mà yêu cầu đã có báo cáo của Giám đốc để đọc. */
+const REPORTED = ['awaiting_result', 'done', 'attention'];
+
 export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, selectedTaskId, onSelectJob, onSelectTask, onAct }: Props) {
   const [feedback, setFeedback] = useState('');
   const active = !['done', 'attention', 'failed', 'stopped', 'rejected'].includes(epic.status);
   const conflicts = parseList(epic.conflict_files);
+  const reported = REPORTED.includes(epic.status) && Boolean(epic.final_report);
+  // Lỗi "Giám đốc đánh giá chưa đạt" chỉ nhắc lại kết luận đã có trong báo cáo ngay bên dưới.
+  const showError = Boolean(epic.error) && !(reported && epic.error?.startsWith('Giám đốc đánh giá chưa đạt'));
+  const planner = directorTasks.findLast((t) => t.kind === 'dplan');
+  const level = levelLine(planner);
   const titleOf = (id: number) => jobs.find((j) => j.id === id)?.title ?? `#${id}`;
+
+  const finished = epic.finished_at ? ` ngày ${new Date(epic.finished_at).toLocaleDateString('vi-VN')}` : '';
+  const report = reported && epic.final_report
+    ? <ReportPage text={epic.final_report} title="Báo cáo kết quả" byline={`Giám đốc ${epic.director} báo cáo${finished}`} verdict={epic.verdict} />
+    : null;
 
   return (
     <div className="card detail">
@@ -40,17 +54,20 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
         <div>
           <h2>Yêu cầu #{epic.id}: {epic.title}</h2>
           <p className="muted">Giám đốc: {epic.director}{epic.round > 0 ? ` · đã làm lại ${epic.round} đợt` : ''}{epic.replans > 0 ? ` · kế hoạch lập lại ${epic.replans} lần` : ''}</p>
+          {level && <p className="muted" title={planner?.level_reason ?? undefined}>Độ khó: {level}</p>}
         </div>
-        <span className={`chip epic-${epic.status}`}>{EPIC_STATUS_LABEL[epic.status]}</span>
+        {epic.status === 'done' && epic.verdict === 'attention'
+          ? <span className="chip epic-attention">{DONE_NOT_OK}</span>
+          : <span className={`chip epic-${epic.status}`}>{EPIC_STATUS_LABEL[epic.status]}</span>}
       </div>
 
-      {epic.error && <p className={epic.status === 'attention' || epic.status === 'rejected' ? 'notice' : 'error'}>{epic.error}</p>}
+      {showError && <p className={epic.status === 'attention' || epic.status === 'rejected' ? 'notice' : 'error'}>{epic.error}</p>}
       {conflicts.length > 0 && <p className="notice">File xung đột khi ghép kết quả các team: {conflicts.join(', ')}.</p>}
 
       {epic.status === 'awaiting_plan' && (
         <section className="gate">
           <h3>Kế hoạch đang chờ bạn duyệt</h3>
-          {epic.plan_summary && <pre className="result">{epic.plan_summary}</pre>}
+          {epic.plan_summary && <ReportPage text={epic.plan_summary} title="Kế hoạch thực hiện" byline={`Giám đốc ${epic.director} trình bạn duyệt`} />}
           <p className="muted">Các team chưa làm gì cho đến khi bạn duyệt. Từ chối thì Giám đốc lập lại theo nhận xét của bạn (tối đa 2 lần).</p>
           <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={3} placeholder="Nhận xét nếu bạn muốn Giám đốc sửa kế hoạch" />
           <div className="actions">
@@ -63,7 +80,7 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
       {epic.status === 'awaiting_result' && (
         <section className="gate">
           <h3>Kết quả đang chờ bạn duyệt</h3>
-          {epic.final_report && <pre className="result">{epic.final_report}</pre>}
+          {report}
           {epic.merge_branch && (
             <p className="muted">Mã đã ghép nằm ở nhánh <code>{epic.merge_branch}</code> (chưa push). Xem bằng <code>git diff {epic.base_commit?.slice(0, 8) ?? 'main'} {epic.merge_branch}</code>.</p>
           )}
@@ -75,6 +92,8 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
         </section>
       )}
 
+      {epic.status !== 'awaiting_result' && report}
+
       {(epic.status === 'attention' || epic.status === 'failed') && (
         <FailurePanel key={`${epic.id}:${epic.status}:${epic.round}:${epic.finished_at ?? 0}`} epic={epic} onSelectJob={onSelectJob} />
       )}
@@ -83,20 +102,14 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
         <p>Kết quả ghép của các team nằm ở nhánh <code>{epic.merge_branch}</code> (chưa push).</p>
       )}
       {epic.status === 'done' && <IntegratePanel key={`${epic.id}:${epic.finished_at ?? 0}`} kind="epic" id={epic.id} />}
-      {epic.status === 'done' && epic.final_report && (
-        <section>
-          <h3>Báo cáo của Giám đốc</h3>
-          <pre className="result">{epic.final_report}</pre>
-        </section>
-      )}
 
       {active && <button type="button" className="danger" onClick={() => onAct('stop')}>Dừng cả yêu cầu</button>}
 
       {epic.contract && (
-        <section>
-          <h3>Hợp đồng chung</h3>
-          <pre className="result">{epic.contract}</pre>
-        </section>
+        <details className="group">
+          <summary>Hợp đồng chung giữa các team <span className="group-count">tài liệu kỹ thuật</span></summary>
+          <Doc text={epic.contract} />
+        </details>
       )}
 
       <section>
@@ -142,11 +155,22 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
         </ul>
       </details>
 
+      <details className="group">
+        <summary>Yêu cầu bạn đã viết</summary>
+        <p className="owner-words">{epic.prompt}</p>
+        {epic.acceptance && (
+          <>
+            <h4>{epic.auto_brief ? 'Giám đốc sẽ kiểm tra theo' : 'Tiêu chí hoàn thành'}</h4>
+            <Doc text={epic.acceptance} />
+          </>
+        )}
+      </details>
+
       {epic.summary && (
-        <section>
-          <h3>Tóm tắt</h3>
-          <pre className="result">{epic.summary}</pre>
-        </section>
+        <details className="group">
+          <summary>Thống kê các việc và mức dùng</summary>
+          <Doc text={epic.summary} />
+        </details>
       )}
     </div>
   );

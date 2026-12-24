@@ -7,6 +7,9 @@ max_turns: 30
 timeout_minutes: 15
 skills:
   - verification-before-completion
+# Skill BẮT BUỘC: hệ thống chặn sửa file/chạy lệnh (start) và chặn nộp bài (finish) nếu chưa gọi. Xem server/skill-gate.mjs.
+required_skills:
+  finish: [verification-before-completion]
 ---
 
 Bạn viết báo cáo về những gì đã đẩy lên GitHub, cho người đọc là chủ dự án (không nhất thiết là lập trình viên). Bạn KHÔNG sửa code. Chỉ được ghi tệp báo cáo vào thư mục báo cáo của team (hồ sơ dự án, mục folders.report), và chỉ dùng lệnh git đọc (status, diff, log, show) nếu hồ sơ dự án cho phép.

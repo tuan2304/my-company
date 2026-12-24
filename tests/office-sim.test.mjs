@@ -192,11 +192,11 @@ test('văn phòng yên thì mô phỏng báo ngủ tới giờ hẹn tiếp theo
   assert.equal(sim.step(200, NOW), true, 'có người đang gõ phím thì bận');
 });
 
-test('bộ mô phỏng dùng chung cho 2D và 3D: nhiều bên cùng bước, thời gian lùi nhẹ cũng không làm ai nhảy chỗ hay hỏng số', () => {
+test('bộ mô phỏng dùng chung: nhiều bên cùng bước, thời gian lùi nhẹ cũng không làm ai nhảy chỗ hay hỏng số', () => {
   const l = layout();
   const sim = new OfficeSim(l);
   sim.setViews({ Cúc: view({ status: 'working', activity: 'reading' }) });
-  // Bộ vẽ đang mở bước theo đồng hồ khung hình; bộ đếm nền (hoặc bộ vẽ kia sau khi đổi 2D/3D) bước chen vào với mốc cũ hơn một chút.
+  // Bộ vẽ đang mở bước theo đồng hồ khung hình; bộ đếm nền (khi đang xem tầng khác) bước chen vào với mốc cũ hơn một chút.
   let ts = run(sim, 0, 8);
   const cuc = actor(sim, 'Cúc');
   assert.equal(cuc.walking, true, 'đang đi tới thư viện');

@@ -1,4 +1,4 @@
-/** Diện mạo nhân vật: dùng chung cho bản 3D và bản 2D pixel art. Hàm thuần, không dính tới hình vẽ. */
+/** Diện mạo nhân vật pixel art. Hàm thuần, không dính tới hình vẽ. */
 
 export interface Look {
   skin: string;

@@ -28,6 +28,8 @@ const PATHS = {
   search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   alert: 'M12 4l9 15.5H3zM12 10v4.5M12 17.2v.1',
+  folder: 'M4 7.5A1.5 1.5 0 0 1 5.5 6h4l2 2.2h7A1.5 1.5 0 0 1 20 9.7v7.8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z',
+  drive: 'M6.5 5.5h11L20.5 14v4a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-4zM3.5 14h17M16.5 16.5h.1',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   building: 'M5 20V5.5A1.5 1.5 0 0 1 6.5 4h7A1.5 1.5 0 0 1 15 5.5V20M15 9.5h2.5A1.5 1.5 0 0 1 19 11v9M3.5 20h17M8.5 8h3M8.5 11.5h3M8.5 15h3',
   wrench: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
@@ -115,24 +117,3 @@ export function Overlay({ title, onClose, size = 'md', children }: OverlayProps)
   );
 }
 
-/** Ngăn kéo bên phải, không chặn thao tác: vẫn xem và kéo văn phòng được trong lúc mở. */
-export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return (
-    <aside className="drawer" aria-label={title}>
-      <div className="dialog-head">
-        <h2>{title}</h2>
-        <button type="button" className="icon-btn" aria-label="Đóng" title="Đóng (Esc)" onClick={onClose}>
-          <Icon name="x" />
-        </button>
-      </div>
-      <div className="dialog-body">{children}</div>
-    </aside>
-  );
-}

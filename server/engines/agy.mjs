@@ -114,6 +114,10 @@ function addUsage(total, u) {
   for (const key of Object.keys(u)) total[key] = (total[key] ?? 0) + u[key];
 }
 
+// Lỗi của bước công cụ khi chính agy từ chối lệnh (chạy nền không hỏi được người dùng). Hook của công ty chặn thì lỗi có chữ "hook".
+const DENIED_STEP = /permission check failed|denied permission/i;
+const shortCommand = (c) => (c.length > 120 ? `${c.slice(0, 117)}...` : c);
+
 /**
  * `scratch` là một object riêng của từng lượt chạy (runner đưa vào), để ghép các mảnh chữ và theo dõi bước công cụ.
  * scratch.turns đếm số lượt trả lời (mỗi tin nhắn của AI hoặc mỗi lần gọi công cụ) vì num_turns của agy luôn bằng 1.
@@ -163,6 +167,11 @@ export function parseAgyLine(line, scratch = {}) {
       if (step.state === 'DONE' || step.state === 'ERROR') {
         const failed = step.state === 'ERROR';
         const content = failed ? String(info.error?.message ?? 'lỗi') : String(info.output ?? '');
+        // agy tự từ chối lệnh chưa có luật cho phép (không phải hook của công ty chặn): nhớ lệnh để báo và dặn ở lần làm tiếp.
+        if (failed && DENIED_STEP.test(content)) {
+          scratch.denied ??= [];
+          scratch.denied.push(String(info.parameters?.CommandLine ?? name));
+        }
         out.push({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `step-${index}`, is_error: failed, content }] } });
       }
     }
@@ -174,10 +183,12 @@ export function parseAgyLine(line, scratch = {}) {
     const ok = res.status === 'SUCCESS';
     const out = [];
     const denied = Array.isArray(res.denied_actions) ? res.denied_actions : [];
+    const commands = [...new Set(scratch.denied ?? [])];
     if (denied.length) {
+      const what = commands.length ? commands.map((c) => `"${shortCommand(c)}"`).join(', ') : denied.map((d) => d.display_name ?? d.action).join(', ');
       out.push({
         type: 'system', subtype: 'error',
-        message: `agy từ chối ${denied.map((d) => d.display_name ?? d.action).join(', ')}: lệnh không nằm trong danh sách được phép, nên lượt bị dừng sớm.`,
+        message: `agy từ chối ${what}: lệnh không nằm trong danh sách được phép, nên lượt bị dừng sớm.`,
       });
     }
     if (res.usage) {
@@ -185,10 +196,14 @@ export function parseAgyLine(line, scratch = {}) {
     }
     let text = ok ? String(res.response ?? '') : String(res.error ?? res.response ?? 'agy báo lỗi');
     if (ok && text.trim() === '' && denied.length) text = '(agy dừng vì một thao tác bị từ chối nên không có báo cáo; xem nhật ký)';
+    // agy báo SUCCESS dù phiên bị cắt ngang ở lệnh bị từ chối: đó KHÔNG phải bài làm xong (việc #414/#415 ngày 25/11 bị nộp
+    // khi mới đọc file được 40 giây). Runner nhận subtype này để cho làm tiếp đúng phiên, không nộp bài.
+    const stopped = ok && denied.length > 0;
     out.push({
       type: 'result',
-      subtype: ok ? 'success' : 'error_during_execution',
-      is_error: !ok,
+      subtype: stopped ? 'error_denied' : ok ? 'success' : 'error_during_execution',
+      is_error: !ok || stopped,
+      ...(stopped ? { denied_commands: commands } : {}),
       result: text,
       num_turns: scratch.turns,
       duration_ms: Math.round((res.duration_seconds ?? 0) * 1000),

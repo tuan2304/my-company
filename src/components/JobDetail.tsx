@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { api } from '@/lib/api';
-import { JOB_STATUS_LABEL, STATUS_LABEL, TASK_KIND_LABEL } from '@/lib/format';
+import { JOB_STATUS_LABEL, STATUS_LABEL, TASK_KIND_LABEL, levelLine } from '@/lib/format';
 import { parseScopeDrift } from '@/lib/scope-drift';
 import type { Job, Task } from '@/lib/types';
 import { CHILD_PHASE_LABEL, splitByPhase, taskPhase } from '@/lib/work-groups';
+import Doc from './Doc';
 import ContestPanel from './ContestPanel';
 import IntegratePanel from './IntegratePanel';
 
@@ -57,6 +58,8 @@ function TaskRow({ task, selected, onSelect }: { task: Task; selected: boolean; 
 
 export default function JobDetail({ job, tasks, selectedTaskId, onSelectTask, onStop, onReplan }: Props) {
   const plan = tasks.filter((t) => t.kind === 'plan');
+  const planner = plan.at(-1);
+  const level = levelLine(planner);
   const work = tasks.filter((t) => t.kind === 'work');
   const failedWork = work.filter((t) => t.status === 'failed');
   const canReplan = job.status === 'failed' && work.length === 0;
@@ -85,6 +88,7 @@ export default function JobDetail({ job, tasks, selectedTaskId, onSelectTask, on
         <div>
           <h2>Việc lớn #{job.id}: {job.title}</h2>
           <p className="muted">Trưởng nhóm: {job.lead} · team {job.team}</p>
+          {level && <p className="muted" title={planner?.level_reason ?? undefined}>Độ khó: {level}</p>}
         </div>
         <span className={`chip job-${job.status}`}>{JOB_STATUS_LABEL[job.status]}</span>
       </div>
@@ -175,7 +179,7 @@ export default function JobDetail({ job, tasks, selectedTaskId, onSelectTask, on
       {job.summary && (
         <section>
           <h3>Báo cáo</h3>
-          <pre className="result">{job.summary}</pre>
+          <Doc text={job.summary} />
         </section>
       )}
     </div>

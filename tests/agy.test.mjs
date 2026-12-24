@@ -11,7 +11,7 @@ import {
 } from '../server/engines/agy.mjs';
 import { getEngine } from '../server/engines/index.mjs';
 import { loadProject } from '../server/project.mjs';
-import { Runner } from '../server/runner.mjs';
+import { deniedNote, Runner } from '../server/runner.mjs';
 import { findMember, loadTeams } from '../server/teams.mjs';
 import { git, makeProject, removeDir, REPO, testConfig, tmpDir, waitFor } from './helpers.mjs';
 
@@ -88,13 +88,42 @@ test('parseAgyLine: result ERROR (ví dụ model sai) thành kết quả lỗi m
   assert.equal(res.result, 'invalid model selection');
 });
 
-test('parseAgyLine: lệnh bị từ chối ghi cảnh báo, và kết quả trống có ghi chú để báo cáo không trống rỗng', () => {
+test('parseAgyLine: lệnh bị từ chối KHÔNG phải thành công (agy vẫn báo SUCCESS); ghi cảnh báo kèm đúng lệnh bị từ chối', () => {
   const out = parseAgyLine(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: '', usage: {}, denied_actions: [{ action: 'command', display_name: 'RunCommand' }] } }), {});
   assert.equal(out.length, 2);
   assert.equal(out[0].type, 'system');
-  assert.match(out[0].message, /từ chối RunCommand/);
+  assert.match(out[0].message, /từ chối RunCommand/, 'không biết lệnh thì nêu tên hành động');
   assert.match(out[1].result, /bị từ chối/);
-  assert.equal(out[1].subtype, 'success');
+  assert.equal(out[1].subtype, 'error_denied');
+  assert.equal(out[1].is_error, true);
+  assert.deepEqual(out[1].denied_commands, []);
+
+  // Bước công cụ bị agy từ chối được nhớ lại; lỗi do hook của công ty chặn thì không tính là "agy từ chối".
+  const scratch = {};
+  const cmd = 'node -e "const fs = require(\'fs\')"';
+  const tool = (i, state, extra) => parseAgyLine(JSON.stringify({ event: 'step_update', step_update: { step_index: i, state, step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: cmd }, ...extra } } }), scratch);
+  tool(1, 'ACTIVE');
+  tool(1, 'ERROR', { error: { message: `permission check failed for unsandboxed "${cmd}": user denied permission to run command` } });
+  tool(2, 'ACTIVE');
+  tool(2, 'ERROR', { error: { message: 'JSON hook "jsonhook__hooks_PreToolUse_0_0" failed: command failed: exit status 2' } });
+  const [warn, res] = parseAgyLine(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'Now let me check the spec:', usage: {}, denied_actions: [{ action: 'command' }] } }), scratch);
+  assert.match(warn.message, /node -e/);
+  assert.deepEqual(res.denied_commands, [cmd]);
+  assert.equal(res.result, 'Now let me check the spec:', 'giữ lời kể dở để chủ xem');
+
+  // Không có denied_actions thì vẫn là thành công như cũ.
+  const okRes = parseAgyLine(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'xong', usage: {} } }), {});
+  assert.equal(okRes[0].subtype, 'success');
+  assert.equal(okRes[0].is_error, false);
+});
+
+test('deniedNote: nêu đúng lệnh bị từ chối, danh sách lệnh được phép, và cách làm thay', () => {
+  const note = deniedNote(['node -e "x"'], ['npm run typecheck', 'npm test']);
+  assert.match(note, /`node -e "x"`/);
+  assert.match(note, /`npm run typecheck`, `npm test`/);
+  assert.match(note, /dừng CẢ PHIÊN/);
+  assert.match(note, /đừng làm lại từ đầu/);
+  assert.match(deniedNote([], []), /một lệnh shell[\s\S]*không được chạy lệnh shell nào/);
 });
 
 test('parseAgyLine: dòng không phải JSON hoặc không phải object trả null; sự kiện lạ bị bỏ qua (mảng rỗng)', () => {
@@ -334,7 +363,22 @@ test('decideAgy: không cho sửa .agents hay AGENTS.md; trình duyệt, subagen
   assert.equal(decideAgy({ toolName: '', args: {}, config: cfg() }).allowed, false);
 });
 
+test('decideAgy: edit_file { Path, Target, Replacement } của agy mới — Target/Replacement là code, chỉ Path được kiểm', () => {
+  // Đúng tham số của lần bị chặn nhầm thật (việc #414): Target là đoạn code cũ, không phải đường dẫn.
+  const c = cfg({ allow: ['src/components'] });
+  const card = path.join(WT, 'src', 'components', 'HistoryCard.tsx');
+  const target = '  const [thumb, setThumb] = useState<{ id: string; url: string | null } | null>(null);';
+  assert.deepEqual(decideAgy({ toolName: 'edit_file', args: { Path: card, Target: target, Replacement: 'const x = "../../etc/passwd";' }, config: c }), { allowed: true });
+  // Path ngoài phạm vi vẫn bị chặn như trước.
+  assert.equal(decideAgy({ toolName: 'edit_file', args: { Path: path.join(WT, 'docs', 'a.md'), Target: 'a', Replacement: 'b' }, config: c }).allowed, false);
+  assert.equal(decideAgy({ toolName: 'edit_file', args: { Path: path.resolve(WT, '..', 'x.ts'), Target: 'a', Replacement: 'b' }, config: c }).allowed, false);
+  // Chỉ đúng khóa "Target" là nội dung: TargetFile, TargetPath... vẫn là đường dẫn.
+  assert.equal(decideAgy({ toolName: 'edit_file', args: { TargetFile: path.resolve(WT, '..', 'x.ts'), Target: 'a' }, config: c }).allowed, false);
+  assert.equal(decideAgy({ toolName: 'move_file', args: { TargetPath: path.resolve(WT, '..', 'x.ts') }, config: c }).allowed, false);
+});
+
 test('collectPaths: lấy tham số kiểu đường dẫn (cả mảng), bỏ tham số nội dung', () => {
+  assert.deepEqual(collectPaths({ Path: 'p', Target: 'code', Replacement: 'code2' }), ['p']);
   assert.deepEqual(collectPaths({ TargetFile: 'a', CodeContent: 'b', TargetContent: 'c', Query: 'd', Cwd: 'e', Files: ['f', 'g'], IsFile: true }).sort(), ['a', 'e', 'f', 'g']);
   assert.deepEqual(collectPaths(undefined), []);
 });
@@ -425,13 +469,56 @@ test('Runner + agy: hook chặn ghi ra ngoài worktree, chặn sửa AGENTS.md, 
   }
 });
 
-test('Runner + agy: lệnh bị agy từ chối làm lượt dừng sớm nhưng không coi là lỗi; có cảnh báo và báo cáo không trống', async () => {
-  const ctx = await setup({}, { FAKE_AGY_SCENARIO: 'denied' });
+test('Runner + agy: bị từ chối lệnh giữa chừng thì KHÔNG nộp bài; làm tiếp đúng phiên kèm lời dặn rồi mới xong (lỗi #414/#415)', async () => {
+  const ctx = await setup({}, { FAKE_AGY_SCENARIO: 'denied_once' });
   try {
     const { id } = await ctx.runner.submit(job);
     const task = await waitFor(() => ctx.store.getTask(id).status === 'done' && ctx.store.getTask(id), { label: 'việc xong' });
-    assert.match(task.result, /bị từ chối/);
-    assert.ok(ctx.store.listEvents(id).some((e) => e.kind === 'warn' && /từ chối RunCommand/.test(e.summary)));
+    const calls = ctx.calls();
+    assert.equal(calls.length, 2, 'lần đầu bị cắt ngang, lần hai làm tiếp');
+    assert.equal(calls[0].conversation, undefined);
+    assert.equal(calls[1].conversation, 'fake-agy-conversation-1', 'làm tiếp đúng phiên, không mất ngữ cảnh');
+    const prompt2 = calls[1].prompt;
+    assert.match(prompt2, /`node -e "console\.log\(1\)"`/, 'lời dặn nêu đúng lệnh bị từ chối');
+    assert.match(prompt2, /đừng làm lại từ đầu/);
+    assert.equal(task.denied_continues, 1);
+    assert.equal(task.system_note, null, 'ghi chú dùng một lần');
+    // Phần làm dở lần đầu được lưu tạm (commit "chưa xong") nên vẫn có trên nhánh; changed_files chỉ kể file của commit cuối.
+    assert.equal(git(ctx.project, 'show', `${task.branch}:src/part.txt`), 'dở');
+    assert.equal(git(ctx.project, 'show', `${task.branch}:src/hello.txt`), 'xin chào');
+    assert.match(task.result, /làm tiếp xong/);
+    const events = ctx.store.listEvents(id);
+    assert.ok(events.some((e) => e.kind === 'warn' && /Chưa nộp bài: tự cho làm tiếp đúng phiên \(lần 1\/2\)/.test(e.summary)));
+    assert.ok(!events.some((e) => e.kind === 'quota'), 'không bị hiểu nhầm là hết hạn mức');
+    assert.equal(events.filter((e) => e.kind === 'done').length, 1, 'chỉ nộp/xong một lần, sau lần làm tiếp');
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('Runner + agy: bị từ chối mãi thì sau 2 lần làm tiếp mới dừng, mã lỗi denied, không nộp bài rỗng', async () => {
+  const ctx = await setup({}, { FAKE_AGY_SCENARIO: 'denied' });
+  try {
+    const { id } = await ctx.runner.submit(job);
+    const task = await waitFor(() => ctx.store.getTask(id).status === 'failed' && ctx.store.getTask(id), { label: 'việc lỗi' });
+    assert.equal(ctx.calls().length, 3, '1 lần đầu + 2 lần làm tiếp');
+    assert.equal(task.failure_code, 'denied');
+    assert.match(task.error, /dừng phiên giữa chừng vì `git --version`/);
+    assert.equal(task.denied_continues, 2);
+    assert.ok(!ctx.store.listEvents(id).some((e) => e.kind === 'done'));
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('Runner + agy: edit_file sửa file trong phạm vi không bị hook chặn nhầm vì tham số Target', async () => {
+  const ctx = await setup({}, { FAKE_AGY_SCENARIO: 'edit' });
+  try {
+    const { id } = await ctx.runner.submit(job);
+    const task = await waitFor(() => ctx.store.getTask(id).status === 'done' && ctx.store.getTask(id), { label: 'việc xong' });
+    const errors = ctx.store.listEvents(id).filter((e) => e.kind === 'tool_error').map((e) => e.summary);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(JSON.parse(task.changed_files), ['src/card.tsx']);
   } finally {
     await ctx.cleanup();
   }

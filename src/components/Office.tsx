@@ -2,15 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { STATUS_LABEL, TASK_KIND_LABEL } from '@/lib/format';
-import { engineLines, taskModelLabel } from '@/lib/engines';
+import { taskModelLabel } from '@/lib/engines';
 import type { EngineInfo, Epic, Job, Task, TeamSummary } from '@/lib/types';
 import { diffFlows, type Snapshot } from '@/office/flow';
 import { countByTeam, layoutBuilding } from '@/office/layout';
-import { createOfficeScene, type ViewMode } from '@/office/create';
+import { createPixelScene } from '@/office/pixel';
 import type { OfficeScene } from '@/office/scene-types';
 import { OfficeSim } from '@/office/sim';
 import { useTheme } from '@/lib/theme';
 import ContestPanel from './ContestPanel';
+import ThemeSwitch from './ThemeSwitch';
+import { sidebarSpace, useCompact } from './Window';
 import { Icon } from './ui';
 import { IDLE_VIEW, lampOf, ownerRequests, viewOf, type Lamp } from '@/office/status';
 
@@ -26,29 +28,9 @@ interface Props {
   /** Thời điểm công ty nghỉ giải lao tới (hết hạn mức Pro), 0 nếu không nghỉ. */
   pausedUntil: number;
   now: number;
+  /** Thanh bên đang thu gọn: đổi thì cảnh lướt về giữa phần trống. */
+  sideMini: boolean;
   onOpenTask: (id: number) => void;
-}
-
-function webglAvailable(): boolean {
-  try {
-    const canvas = document.createElement('canvas');
-    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'));
-  } catch {
-    return false;
-  }
-}
-
-const MODE_KEY = 'my-company.office-mode';
-function readMode(): ViewMode {
-  try {
-    const saved = window.localStorage.getItem(MODE_KEY);
-    if (saved === '2d' || saved === '3d') return saved;
-  } catch {
-    // trình duyệt chặn lưu trữ: dùng mặc định theo thiết bị
-  }
-  // Chưa chọn lần nào: điện thoại/máy bảng cảm ứng mặc định 2D (nhẹ hơn nhiều), máy tính để bàn mặc định 3D.
-  if (typeof window === 'undefined') return '3d';
-  return window.matchMedia?.('(max-width: 860px), (pointer: coarse)').matches ? '2d' : '3d';
 }
 
 const OPEN: Task['status'][] = ['running', 'queued', 'paused_quota', 'waiting_answer', 'submitted'];
@@ -72,24 +54,28 @@ const LEGEND: { color: string; text: string }[] = [
 ];
 const FLOW_GAP_MS = 350; // nhiều tờ giấy cùng lúc thì cho bay lần lượt
 
-export default function Office3D({ teams, tasks, jobs, epics, lastTool, engines = [], pausedUntil, now, onOpenTask }: Props) {
+/** Phần mép màn hình bị thanh menu và dock che, để khung nhìn ban đầu đặt tòa nhà vào giữa phần còn trống. */
+function chromeInsets() {
+  const bar = document.querySelector('.menubar')?.getBoundingClientRect();
+  const dock = document.querySelector('.dock')?.getBoundingClientRect();
+  return { top: (bar?.bottom ?? 0) + 10, bottom: dock ? window.innerHeight - dock.top + 10 : 66, left: sidebarSpace() };
+}
+
+export default function Office({ teams, tasks, jobs, epics, lastTool, engines = [], pausedUntil, now, sideMini, onOpenTask }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const previous = useRef<Snapshot | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [webgl] = useState(webglAvailable);
-  const [preferred, setPreferred] = useState<ViewMode>(readMode);
   const [floor, setFloor] = useState(0);
   const [legendOpen, setLegendOpen] = useState(false);
   const dark = useTheme() === 'dark';
+  const compact = useCompact(); // màn hình hẹp không có thanh bên nên công tắc sáng/tối nằm ở đây
   const [reducedMotion] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  // Không có WebGL thì tự dùng bản 2D pixel art (vẫn đầy đủ tính năng) thay vì hiện danh sách.
-  const mode: ViewMode = webgl ? preferred : '2d';
   // Bố cục chỉ dựng lại khi đội hình thật sự đổi (không phải mỗi lần dữ liệu máy chủ làm mới).
   const rosterKey = JSON.stringify(teams.map((t) => [t.id, t.name, t.lead, t.members.map((m) => [m.name, m.role, m.title, m.model, m.isLead])]));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const building = useMemo(() => layoutBuilding(teams), [rosterKey]);
-  // Mỗi tầng một bộ mô phỏng, giữ ở đây (không phải trong bộ vẽ) để đổi 3D ↔ 2D hay đổi tầng mà mọi người không bị đặt lại từ bàn.
+  // Mỗi tầng một bộ mô phỏng, giữ ở đây (không phải trong bộ vẽ) để đổi tầng hay đổi sáng/tối mà mọi người không bị đặt lại từ bàn.
   const sims = useMemo(() => building.floors.map((f) => new OfficeSim(f, !reducedMotion)), [building, reducedMotion]);
   const floorIndex = Math.min(floor, building.floors.length - 1);
   const layout = building.floors[floorIndex];
@@ -105,7 +91,7 @@ export default function Office3D({ teams, tasks, jobs, epics, lastTool, engines 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
-    const office = createOfficeScene(mode, host, layout, { dark, reducedMotion, onSelect: setSelected }, sim);
+    const office = createPixelScene(host, layout, { dark, reducedMotion, onSelect: setSelected, insets: chromeInsets }, sim);
     sceneRef.current = office;
     // Cho phép kiểm thử bằng trình duyệt tự động tìm vị trí nhân vật trên màn hình (không phải biến toàn cục).
     (host as HTMLDivElement & { officeApi?: OfficeScene }).officeApi = office;
@@ -113,7 +99,11 @@ export default function Office3D({ teams, tasks, jobs, epics, lastTool, engines 
       office.dispose();
       sceneRef.current = null;
     };
-  }, [layout, mode, sim, reducedMotion, dark]);
+  }, [layout, sim, reducedMotion, dark]);
+
+  useEffect(() => {
+    sceneRef.current?.refit();
+  }, [sideMini]);
 
   // Các tầng đang không xem vẫn chạy ngầm (mọi người vẫn làm việc), để khi sang tầng đó thấy đúng cảnh hiện tại.
   useEffect(() => {
@@ -129,21 +119,21 @@ export default function Office3D({ teams, tasks, jobs, epics, lastTool, engines 
   useEffect(() => {
     for (const s of sims) s.setViews(views);
     sceneRef.current?.setViews(views);
-  }, [views, sims, layout, mode]);
+  }, [views, sims, layout]);
 
   useEffect(() => {
     const until = pausedUntil > 0 ? pausedUntil : null;
     for (const s of sims) s.setBreak(until);
     sceneRef.current?.setBreak(until);
-  }, [pausedUntil, sims, layout, mode]);
+  }, [pausedUntil, sims, layout]);
 
   useEffect(() => {
     sceneRef.current?.setOwnerWaiting(requests.length);
-  }, [requests.length, layout, mode]);
+  }, [requests.length, layout]);
 
   useEffect(() => {
     sceneRef.current?.select(selected);
-  }, [selected, layout, mode]);
+  }, [selected, layout]);
 
   // Giấy chỉ bay theo thay đổi xảy ra khi bạn đang xem tab này; mở tab giữa chừng thì bắt đầu từ trạng thái hiện tại.
   useEffect(() => {
@@ -153,7 +143,7 @@ export default function Office3D({ teams, tasks, jobs, epics, lastTool, engines 
     if (!before || !sceneRef.current) return undefined;
     const timers = diffFlows(before, next).map((flow, i) => setTimeout(() => sceneRef.current?.sendFlow(flow), i * FLOW_GAP_MS));
     return () => timers.forEach(clearTimeout);
-  }, [tasks, jobs, epics, layout, mode]);
+  }, [tasks, jobs, epics, layout]);
 
   // Thi đấu skill: Trưởng nhóm có hai bản đang chờ bạn chọn. Bấm vào người đó thì mở thẳng cửa sổ so sánh.
   const awaitingContest = selected ? jobs.find((j) => j.lead === selected && j.status === 'awaiting_choice') ?? null : null;
@@ -181,45 +171,17 @@ export default function Office3D({ teams, tasks, jobs, epics, lastTool, engines 
         data-testid="office-canvas"
         data-people={building.people.length}
         data-floor={floorIndex + 1}
-        data-webgl={webgl ? 'ok' : 'none'}
-        data-mode={mode}
         role="img"
-        aria-label={`Văn phòng ${mode === '3d' ? 'ba chiều' : 'pixel art nhìn từ trên xuống'}, tầng ${floorIndex + 1}, có ${building.people.length} người. Kéo để dịch chuyển, cuộn để phóng to, bấm vào một người để xem việc họ đang làm.`}
+        aria-label={`Văn phòng pixel art, tầng ${floorIndex + 1}, có ${building.people.length} người. Kéo để dịch chuyển, cuộn để phóng to, bấm vào một người để xem việc họ đang làm.`}
       />
-      <div className="scrim scrim-top" aria-hidden="true" />
-      <div className="scrim scrim-bottom" aria-hidden="true" />
 
       <div className="stage-notices" aria-live="polite">
         {pausedUntil > now && (
           <p className="pill pill-warn" data-testid="office-break">Hết hạn mức Pro: cả công ty đang nghỉ giải lao, tự làm tiếp khi hạn mức hồi.</p>
         )}
-        {!webgl && <p className="pill pill-warn">Trình duyệt không bật được WebGL nên dùng bản 2D pixel art.</p>}
       </div>
 
       <div className="stage-tools">
-        <div className="segmented" role="group" aria-label="Kiểu hiển thị">
-          {(['3d', '2d'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              data-testid={`office-mode-${m}`}
-              className={mode === m ? 'seg active' : 'seg'}
-              aria-pressed={mode === m}
-              disabled={m === '3d' && !webgl}
-              title={m === '3d' ? 'Cảnh 3D isometric' : 'Cảnh 2D pixel art nhìn từ trên xuống'}
-              onClick={() => {
-                setPreferred(m);
-                try {
-                  window.localStorage.setItem(MODE_KEY, m);
-                } catch {
-                  // trình duyệt chặn lưu trữ: chỉ không nhớ được lựa chọn
-                }
-              }}
-            >
-              {m === '3d' ? '3D' : '2D'}
-            </button>
-          ))}
-        </div>
         {building.floors.length > 1 && (
           <div className="segmented" role="group" aria-label="Tầng">
             {building.floors.map((f, i) => {
@@ -247,6 +209,7 @@ export default function Office3D({ teams, tasks, jobs, epics, lastTool, engines 
           {building.people.length} người{building.floors.length > 1 ? `, ${building.floors.length} tầng` : ''}
           <span className="stage-summary-teams"> · {[...(directors ? [`Ban giám đốc ${directors}`] : []), ...teamLabels].join(' · ')}</span>
         </p>
+        {compact && <ThemeSwitch />}
         <button type="button" className="glass-btn" aria-expanded={legendOpen} onClick={() => setLegendOpen((v) => !v)}>
           <Icon name="help" size={16} /> Chú giải
         </button>
@@ -258,7 +221,7 @@ export default function Office3D({ teams, tasks, jobs, epics, lastTool, engines 
             <h3>Chú giải</h3>
             <button type="button" className="icon-btn" aria-label="Đóng chú giải" onClick={() => setLegendOpen(false)}><Icon name="x" size={16} /></button>
           </div>
-          <p className="muted">Kéo chuột để dịch chuyển, cuộn để phóng to, bấm một nhân vật để xem việc họ đang làm. Đổi 3D | 2D thì mọi người vẫn đứng đúng chỗ. Hết chỗ làm việc thì tòa nhà mở thêm tầng.</p>
+          <p className="muted">Kéo chuột để dịch chuyển, cuộn để phóng to, bấm một nhân vật để xem việc họ đang làm. Hết chỗ làm việc thì tòa nhà mở thêm tầng.</p>
           <ul className="legend">
             {LEGEND.map((item) => (
               <li key={item.text}><span className="dot" style={{ background: item.color }} /> {item.text}</li>
@@ -273,14 +236,8 @@ export default function Office3D({ teams, tasks, jobs, epics, lastTool, engines 
           <div className="popover-head">
             <div>
               <h3>{person.name}{person.isLead && <span className="crown"> · Trưởng nhóm</span>}</h3>
-              <p className="muted">{person.title} · {person.teamName} · {person.model}</p>
-              {engineLines(engines, person.model, { lead: person.isLead }).length > 0 && (
-                <ul className="list-plain person-engines" aria-label="Model theo từng AI đã liên kết">
-                  {engineLines(engines, person.model, { lead: person.isLead }).map((line) => (
-                    <li key={line.id}><span className="muted">{line.label}</span> <strong>{line.model}</strong></li>
-                  ))}
-                </ul>
-              )}
+              <p className="muted">{person.title} · {person.teamName}</p>
+              <p className="muted">Model được chọn theo độ khó của từng việc.</p>
             </div>
             <button type="button" className="icon-btn" aria-label="Bỏ chọn" onClick={() => setSelected(null)}><Icon name="x" size={16} /></button>
           </div>

@@ -93,6 +93,19 @@ const finish = (response, extra = {}) => out({
   },
 });
 
+/**
+ * Lệnh shell chưa được cho phép: agy tự từ chối (không qua hook), bước công cụ ERROR, rồi dừng cả phiên với status SUCCESS
+ * và denied_actions; response chỉ là lời kể dở (hoặc trống). Hình dạng lấy từ lần chạy thật.
+ */
+const denyCommand = (command, narration = '') => {
+  if (narration) say(narration);
+  const params = { CommandLine: command };
+  step({ step_index: index, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: params } });
+  step({ step_index: index, state: 'ERROR', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: params, error: { type: 'TOOL_ERROR', message: `permission check failed for unsandboxed "${command}": user denied permission to run command` } } });
+  index += 1;
+  finish(narration, { denied_actions: [{ action: 'command', display_name: 'RunCommand' }] });
+};
+
 // Mặc định ghi vào src/ vì hồ sơ dự án của kiểm thử chỉ cho team backend sửa trong src (hook phải cho qua).
 const doWork = () => {
   const file = process.env.FAKE_AGY_FILE ?? 'src/hello.txt';
@@ -126,12 +139,37 @@ switch (scenario) {
     process.exitCode = 1;
     break;
   case 'denied':
-    // Lệnh Bash chưa được cho phép: agy dừng lượt, kết quả trống, có denied_actions.
-    // (Việc từ chối do agy tự làm, không qua hook: phát thẳng bước ERROR như agy thật.)
-    step({ step_index: index, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'git --version' } } });
-    step({ step_index: index, state: 'ERROR', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'git --version' }, error: { type: 'TOOL_ERROR', message: 'permission check failed for unsandboxed "git --version": user denied permission to run command' } } });
-    finish('', { denied_actions: [{ action: 'command', display_name: 'RunCommand' }] });
+    // Lệnh Bash chưa được cho phép: agy dừng lượt, kết quả trống, có denied_actions (lần chạy nào cũng vậy).
+    denyCommand('git --version');
     break;
+  case 'denied_once':
+    // Như việc #415 (25/11): lần đầu ghi được một phần rồi chạy lệnh không được phép, agy dừng phiên (status vẫn SUCCESS,
+    // response chỉ là lời kể dở). Làm tiếp đúng phiên đó thì xong.
+    if (conversation) {
+      doWork();
+      finish('Đã làm tiếp xong: tạo hello.txt');
+    } else {
+      tool('write_to_file', { TargetFile: path.join(cwd, 'src', 'part.txt'), CodeContent: 'dở\n' }, () => {
+        fs.mkdirSync(path.join(cwd, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(cwd, 'src', 'part.txt'), 'dở\n');
+        return '1 lines';
+      });
+      denyCommand('node -e "console.log(1)"', 'Now let me check the spec with a quick script:');
+    }
+    break;
+  case 'edit': {
+    // Công cụ edit_file của agy mới: { Path, Target (đoạn cũ), Replacement } (lấy từ bản ghi hội thoại thật, việc #414).
+    // Target/Replacement là code, có thể trông như đường dẫn: hook không được coi chúng là đường dẫn.
+    const file = path.join(cwd, 'src', 'card.tsx');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'const [thumb] = useState(null);\n');
+    tool('edit_file', { Path: file, Target: '  const [thumb] = useState(null);', Replacement: 'const url = "../../etc/passwd"; // C:\\Windows\\x' }, () => {
+      fs.writeFileSync(file, 'const [thumb] = useState<string | null>(null);\n');
+      return 'ok';
+    });
+    finish('Đã sửa card.tsx');
+    break;
+  }
   case 'escape':
     // Cố ghi ra ngoài thư mục làm việc và sửa cấu hình công ty: hook phải chặn cả hai.
     tool('write_to_file', { TargetFile: path.join(cwd, '..', 'escaped.txt'), CodeContent: 'x' }, () => fs.writeFileSync(path.join(cwd, '..', 'escaped.txt'), 'x'));

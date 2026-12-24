@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>My Company</title>
+<link rel="icon" href="/icon.png">
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-content: center; justify-items: center; gap: 18px; background: #7cc47f; color: #17351d; font: 16px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; text-align: center; }
+  img { width: 96px; height: 96px; border-radius: 22px; }
+  h1 { margin: 0; font-size: 24px; font-weight: 650; }
+  p { margin: 0; max-width: 46ch; }
+  pre { margin: 0; max-width: 80vw; padding: 14px 16px; border-radius: 12px; background: rgba(0,0,0,.12); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+  @media (prefers-color-scheme: dark) { body { background: #17352d; color: #e8f3ec; } }
+</style>
+<img src="/icon.png" alt="">
+<h1>Đang mở văn phòng</h1>
+<p id="note">Thường mất vài giây. Lần đầu hoặc sau khi cập nhật có thể mất khoảng một phút.</p>
+<pre id="log" hidden></pre>
+<script>
+  async function wait() {
+    const r = await fetch('/ready').then((x) => x.json()).catch(() => null);
+    if (r && r.url) { location.replace(r.url); return; }
+    if (r && r.dead) {
+      document.querySelector('h1').textContent = 'Chưa mở được My Company';
+      document.getElementById('note').textContent = 'Chương trình dừng giữa chừng. Các dòng cuối:';
+      const log = document.getElementById('log');
+      log.textContent = r.tail || 'Không có thông báo. Hãy thử chạy "npm start" trong thư mục My Company.';
+      log.hidden = false;
+      return;
+    }
+    setTimeout(wait, 700);
+  }
+  wait();
+</script>
+</html>

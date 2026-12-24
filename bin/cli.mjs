@@ -10,7 +10,7 @@ import { runBaseline, renderKnownFailures } from '../server/baseline.mjs';
 import { runDoctor } from '../server/doctor.mjs';
 import { findHostProject, findHostScanProblems } from '../server/host-scan.mjs';
 import { detectStack, loadProject, renderProjectDraft } from '../server/project.mjs';
-import { startServer } from '../server/index.mjs';
+import { runCompany } from '../server/company.mjs';
 import {
   describeRoleSkills, fetchToQuarantine, inspectSkillDir, installSkill, parseSource, readLock, verifyLibrary,
 } from '../server/skills.mjs';
@@ -35,7 +35,7 @@ Cách dùng:
                                                (--exclude: bỏ các file/thư mục không muốn chép)
 
 Truy cập từ xa: đặt COMPANY_PUBLIC_HOST=<tên máy Tailscale> rồi chạy start; Tailscale trỏ vào cổng từ xa (mặc định 4311).
-Gốc dự án mặc định là thư mục cha của thư mục công cụ. Đổi bằng --project hoặc COMPANY_PROJECT_ROOT.`;
+Chọn dự án: bấm "Thêm thư mục" trong cửa sổ Dự án trên giao diện. --project hoặc COMPANY_PROJECT_ROOT (nếu có) được ưu tiên hơn.`;
 
 function parseArgs(argv) {
   const positional = [];
@@ -160,7 +160,7 @@ async function ensureBuilt() {
   console.log('Lần đầu chạy: đang build giao diện (vài chục giây)...');
   const nextBin = path.join(TOOL_DIR, 'node_modules', 'next', 'dist', 'bin', 'next');
   await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [nextBin, 'build'], { cwd: TOOL_DIR, stdio: 'inherit' });
+    const child = spawn(process.execPath, [nextBin, 'build'], { cwd: TOOL_DIR, stdio: 'inherit', windowsHide: true });
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`next build thoát với mã ${code}`))));
     child.on('error', reject);
   });
@@ -178,31 +178,37 @@ async function projectRootProblem(cfg) {
     return [
       `Không khởi động: gốc dự án ${cfg.projectRoot} (${describeProjectRootSource(cfg.projectRootSource)}) chưa dùng được.`,
       err.message,
-      'Chỉ đúng dự án bằng một trong ba cách: ghi "root: <thư mục dự án>" vào phần đầu local/project.md (một lần, khuyến nghị),',
-      'chạy kèm --project <thư mục dự án>, hoặc đặt biến COMPANY_PROJECT_ROOT.',
+      'Cách dễ nhất: chạy "npm start" không kèm gì rồi bấm "Thêm thư mục" trong cửa sổ Dự án. Hoặc sửa --project,',
+      'biến COMPANY_PROJECT_ROOT, hay dòng "root: <thư mục dự án>" ở phần đầu local/project.md.',
     ].join('\n');
   }
 }
 
 async function cmdStart(cfg, flags) {
-  const problem = await projectRootProblem(cfg);
+  // Đã chỉ đích danh dự án mà sai thì dừng để sửa lệnh. Còn lại vẫn mở, để thêm thư mục ngay trên giao diện.
+  const problem = ['flag', 'env'].includes(cfg.projectRootSource) ? await projectRootProblem(cfg) : null;
   if (problem) {
     console.error(problem);
     return 1;
   }
   const dev = Boolean(flags.dev);
   if (!dev) await ensureBuilt();
-  const app = await startServer({ cfg, dev });
+  const company = await runCompany({
+    cfg, dev,
+    onSwitched: (next) => console.log(`Đã chuyển dự án: ${next.projectRoot}`),
+  });
+  const { app } = company;
   console.log(`\nCông ty đang chạy: ${app.url}`);
-  console.log(`Dự án: ${cfg.projectRoot} (${describeProjectRootSource(cfg.projectRootSource)})`);
+  if (company.cfg.projectProblem) console.log('Chưa có dự án: mở trang trên rồi bấm "Thêm thư mục" trong cửa sổ Dự án.');
+  else console.log(`Dự án: ${cfg.projectRoot} (${describeProjectRootSource(cfg.projectRootSource)})`);
   if (app.remotePort) {
-    const pinNote = hasPin(cfg.dataDir) ? 'cần PIN' : 'CHƯA đặt PIN, chạy "npm run pin -- set"';
+    const pinNote = hasPin(cfg.sharedDataDir) ? 'cần PIN' : 'CHƯA đặt PIN, chạy "npm run pin -- set"';
     console.log(`Từ xa: https://${cfg.publicHost} qua cổng ${app.remotePort} (${pinNote})`);
   }
   console.log(`Tối đa ${cfg.maxConcurrent} agent chạy cùng lúc. Nhấn Ctrl+C để dừng.\n`);
   const stop = async () => {
     console.log('\nĐang dừng...');
-    await app.close();
+    await company.close();
     process.exit(0);
   };
   process.on('SIGINT', stop);
@@ -258,18 +264,18 @@ async function cmdPin(cfg, positional) {
       console.error('Hai lần nhập không khớp.');
       return 1;
     }
-    setPin(cfg.dataDir, pin);
+    setPin(cfg.sharedDataDir, pin);
     console.log('Đã đặt PIN. Mọi thiết bị đang đăng nhập đã bị đăng xuất.');
     if (!cfg.publicHost) console.log('Nhớ đặt COMPANY_PUBLIC_HOST=<tên máy Tailscale> khi chạy start thì cổng từ xa mới bật (xem README).');
     return 0;
   }
   if (action === 'clear') {
-    clearPin(cfg.dataDir);
+    clearPin(cfg.sharedDataDir);
     console.log('Đã xóa PIN. Cổng từ xa từ chối mọi yêu cầu cho đến khi đặt PIN mới.');
     return 0;
   }
   if (action === 'status' || !action) {
-    console.log(`PIN: ${hasPin(cfg.dataDir) ? 'đã đặt' : 'CHƯA đặt'}`);
+    console.log(`PIN: ${hasPin(cfg.sharedDataDir) ? 'đã đặt' : 'CHƯA đặt'}`);
     console.log(`Tên máy công khai (COMPANY_PUBLIC_HOST): ${cfg.publicHost || '(chưa đặt, cổng từ xa tắt)'}`);
     if (cfg.publicHost) console.log(`Cổng từ xa: ${cfg.remotePort} (Tailscale cần trỏ vào cổng này, KHÔNG phải ${cfg.port})`);
     return 0;
@@ -282,7 +288,7 @@ function paths(cfg) {
   return {
     libraryDir: path.join(cfg.skillsDir, 'library'),
     lockFile: path.join(cfg.toolDir, 'skills.lock'),
-    quarantineDir: path.join(cfg.dataDir, 'quarantine'),
+    quarantineDir: path.join(cfg.sharedDataDir, 'quarantine'),
   };
 }
 
@@ -309,7 +315,7 @@ async function cmdSkills(cfg, positional, flags) {
   }
 
   if (action === 'roles') {
-    const teams = loadTeams({ teamsDir: cfg.teamsDir, localTeamsDir: path.join(cfg.localDir, 'teams') });
+    const teams = loadTeams({ teamsDir: cfg.teamsDir, localTeamsDir: path.join(cfg.sharedLocalDir, 'teams') });
     const project = loadProject(cfg.localDir);
     const { rows, unknownRoles } = describeRoleSkills({ teams, project, libraryDir, lockFile });
     if (!project) console.log('(Chưa có hồ sơ dự án: skill theo công nghệ và role_skills chưa được tính.)\n');

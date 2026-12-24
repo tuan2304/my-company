@@ -1,7 +1,7 @@
 import type { Flow } from './flow';
 import type { Lamp, PersonView, Place } from './status';
 
-/** Giao diện chung của hai bộ vẽ văn phòng (3D isometric và 2D pixel art). */
+/** Giao diện giữa màn hình và bộ vẽ văn phòng pixel art (pixel.ts). */
 
 export interface SceneDebug {
   people: Record<string, {
@@ -24,6 +24,8 @@ export interface OfficeScene {
   /** Cho một tờ giấy bay từ `flow.from` tới `flow.to`. */
   sendFlow: (flow: Flow) => void;
   select: (name: string | null) => void;
+  /** Thanh bên vừa thu hoặc mở: lướt khung nhìn về giữa phần còn trống (trừ khi người dùng đã tự kéo). */
+  refit: () => void;
   /** Vị trí (pixel, tính từ góc trên trái khung) của đầu mỗi người trên màn hình hiện tại; dùng để kiểm thử bằng trình duyệt. */
   screenPositions: () => Record<string, { x: number; y: number }>;
   /** Trạng thái bên trong, để kiểm thử bằng trình duyệt. */
@@ -33,6 +35,8 @@ export interface OfficeScene {
 
 export interface SceneOptions {
   dark: boolean;
+  /** Phần mép (px) bị thanh menu, thanh bên và dock che: khung nhìn ban đầu chừa chỗ này ra. */
+  insets?: () => { top: number; bottom: number; left: number };
   /** Người dùng bật "giảm chuyển động": nhân vật dịch chuyển tức thì, giấy hiện ở đích, không có dao động. */
   reducedMotion: boolean;
   onSelect: (name: string | null) => void;

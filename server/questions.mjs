@@ -1,5 +1,6 @@
 import { UserError } from './errors.mjs';
 import { maskSecrets, shorten } from './guard.mjs';
+import { pickModel, settledLevel } from './levels.mjs';
 import { findMember, workersOf } from './teams.mjs';
 
 /**
@@ -146,17 +147,17 @@ export class Questions {
       '- Trả lời ngắn gọn, cụ thể, dùng được ngay, tối đa khoảng 200 từ. Nếu không chắc, nói rõ điều chưa chắc và cách kiểm.',
       '- Bạn chỉ trả lời. Không sửa file, không viết code thay họ, không chạy lệnh.',
     );
+    const level = settledLevel(asker);
     const created = this.store.createTask({
       title: `Trả lời ${asker.member}: ${shorten(text, 60)}`,
       prompt: lines.join('\n'),
       team: team.id,
       member: member.name,
       role: role.id ?? member.role,
-      // Lãnh đạo dùng model duyệt bài; đồng nghiệp dùng model của mình nhưng suy luận thấp cho nhanh.
-      model: isLead ? (role.review_model ?? role.model) : role.model,
-      effort: isLead ? (role.review_effort ?? role.effort) : 'low',
-      level: 'normal',
-      levelSource: 'user',
+      // Câu hỏi của việc khó cần người trả lời dùng model mạnh; đồng nghiệp trả lời việc thường thì suy luận thấp cho nhanh.
+      ...pickModel({ role: isLead ? role : { model: role.model, effort: 'low' }, kind: 'answer', level }),
+      level,
+      levelSource: 'inherit',
       kind: 'answer',
       subjectId: asker.id,
     });

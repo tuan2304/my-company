@@ -74,9 +74,8 @@ test('đường đi đầy đủ: Trưởng nhóm chia 2 việc, hai người l�
     const leadCalls = calls.filter(isLeadCall);
     const workCalls = calls.filter((c) => !isLeadCall(c) && !c.isTriage);
 
-    // Model: kế hoạch dùng opus, duyệt bài dùng sonnet (review_model), nhân viên dùng sonnet.
-    assert.equal(flag(leadCalls[0], '--model'), 'opus');
-    assert.ok(leadCalls.slice(1).every((c) => flag(c, '--model') === 'sonnet'));
+    // Việc ở mức Bình thường: kế hoạch, duyệt bài và nhân viên đều dùng model của vai trò (sonnet).
+    assert.ok(leadCalls.every((c) => flag(c, '--model') === 'sonnet'));
     // Trưởng nhóm chỉ đọc: không có Edit/Write, có công cụ MCP của công ty, hook chặn ở chế độ chỉ đọc.
     assert.equal(flag(leadCalls[0], '--tools'), 'Read,Grep,Glob,Bash');
     assert.match(flag(leadCalls[0], '--allowedTools'), /mcp__company__assign_to_member/);

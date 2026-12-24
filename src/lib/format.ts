@@ -1,4 +1,4 @@
-import type { EpicStatus, JobStatus, TaskKind, TaskStatus } from './types';
+import type { EpicStatus, JobStatus, Task, TaskKind, TaskStatus } from './types';
 
 export const EPIC_STATUS_LABEL: Record<EpicStatus, string> = {
   planning: 'Giám đốc đang lập kế hoạch',
@@ -58,6 +58,17 @@ export const LEVEL_LABEL: Record<string, string> = {
   hard: 'Khó',
 };
 
+const MODEL_NAME: Record<string, string> = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' };
+
+/** "Khó, dùng Opus" cho lượt đã biết độ khó; chưa đánh giá xong thì null. */
+export function levelLine(task: Pick<Task, 'level' | 'level_source' | 'model'> | undefined): string | null {
+  // Lượt lập kế hoạch từ trước khi có đánh giá độ khó ghi sẵn "normal", "user": không phải kết quả đánh giá nên không hiện.
+  if (!task || task.level === 'auto' || task.level_source === 'user') return null;
+  return `${LEVEL_LABEL[task.level] ?? task.level}${task.model ? `, dùng ${MODEL_NAME[task.model] ?? task.model}` : ''}`;
+}
+
+export const LEVEL_BY: Record<string, string> = { auto: ' (tự đánh giá)', user: ' (bạn chọn)', lead: ' (Trưởng nhóm chấm)', inherit: ' (theo việc gốc)' };
+
 export const KIND_LABEL: Record<string, string> = {
   job: 'Việc lớn',
   review: 'Duyệt bài',
@@ -80,6 +91,20 @@ export const KIND_LABEL: Record<string, string> = {
   stopped: 'Dừng',
   raw: 'Khác',
 };
+
+/** Mức dùng còn hiệu lực: qua giờ hồi thì số đo cũ không còn đúng nữa, coi như đã về 0 cho tới lần đo sau. */
+export function liveUsage(w: { utilization: number | null; resetsAt: number | null }, now: number): { used: number; reset: boolean } | null {
+  if (w.utilization === null) return null;
+  const reset = Boolean(w.resetsAt && now > 0 && w.resetsAt <= now);
+  return { used: reset ? 0 : w.utilization, reset };
+}
+
+/** Giờ, kèm ngày nếu không phải hôm nay: "19:30" hoặc "19:30 ngày 26/11". */
+export function formatWhen(ts: number, now: number): string {
+  const at = new Date(ts);
+  const time = at.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  return at.toDateString() === new Date(now).toDateString() ? time : `${time} ngày ${at.getDate()}/${at.getMonth() + 1}`;
+}
 
 export function formatClock(ts: number): string {
   return new Date(ts).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -127,3 +152,6 @@ export function formatAgo(ts: number, now: number): string {
   if (ts >= day.getTime()) return `hôm qua ${time}`;
   return `${new Date(ts).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })} ${time}`;
 }
+
+/** Yêu cầu đã đóng vì chủ nhận kết quả, trong khi Giám đốc đánh giá chưa đạt. */
+export const DONE_NOT_OK = 'Đã nhận, chưa đạt';

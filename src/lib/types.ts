@@ -40,6 +40,8 @@ export interface Epic {
   title: string;
   prompt: string;
   acceptance: string;
+  /** 1 = bạn chỉ viết mô tả, tên và tiêu chí do Giám đốc đặt. */
+  auto_brief: number;
   director: string;
   status: EpicStatus;
   contract: string | null;
@@ -61,6 +63,33 @@ export interface Epic {
   finished_at: number | null;
 }
 
+export interface ProjectEntry {
+  /** "main" là dự án khai trong local/project.md. */
+  id: string;
+  name: string;
+  root: string;
+  current: boolean;
+  missing: boolean;
+}
+
+export interface FolderListing {
+  path: string;
+  name: string;
+  project: boolean;
+  crumbs: { name: string; path: string }[];
+  folders: { name: string; path: string; project: boolean }[];
+  more: number;
+  places: { label: string; path: string; drive?: boolean }[];
+}
+
+export interface FolderCheck {
+  status: 'ready' | 'needs_git' | 'bad';
+  root: string;
+  name: string;
+  note: string | null;
+  stack: string[];
+}
+
 export interface FeedEvent {
   id: number;
   task_id: number;
@@ -68,6 +97,7 @@ export interface FeedEvent {
   kind: string;
   summary: string;
   member: string;
+  epic_id: number | null;
   task_title: string;
   task_kind: TaskKind;
 }
@@ -127,7 +157,8 @@ export interface Task {
   model: string | null;
   effort: string | null;
   level: 'auto' | 'easy' | 'normal' | 'hard';
-  level_source: 'auto' | 'user';
+  /** Ai chọn độ khó: AI đánh giá, bạn, Trưởng nhóm, hay theo việc gốc (duyệt bài, trả lời câu hỏi). */
+  level_source: 'auto' | 'user' | 'lead' | 'inherit';
   level_reason: string | null;
   escalations: number;
   kind: TaskKind;
@@ -263,10 +294,14 @@ export interface CompanyState {
 }
 
 export interface AppState {
-  project: { name: string; root: string; hasProfile: boolean; stack: string[] };
+  project: { id: string; name: string; root: string; hasProfile: boolean; stack: string[]; problem: string | null };
+  /** Câu báo một lần của máy chủ, ví dụ vì sao không chuyển được dự án. */
+  notice: string | null;
   teams: TeamSummary[];
   company: CompanyState;
   configError: string | null;
+  /** Mở bằng biểu tượng trên desktop (bin/app.mjs): máy chủ chạy ngầm nên cần nút tắt hẳn. */
+  desktop: boolean;
 }
 
 // ---- Mẫu việc và việc định kỳ (giai đoạn 6) ----

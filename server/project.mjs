@@ -58,6 +58,8 @@ export function loadProject(localDir) {
     commands: data.commands && typeof data.commands === 'object' ? data.commands : {},
     allowedCommands: asList(data.allowed_commands),
     preview: parsePreview(data.preview),
+    // preview: false → không cho nhân viên mở thử trang web của dự án (công cụ view_page).
+    previewOff: data.preview === false,
     // Thư mục của dự án được nối (junction) vào mỗi worktree để chạy test mà không phải cài lại, ví dụ node_modules.
     worktreeLinks: asList(data.worktree_links ?? ['node_modules']),
     // File/thư mục được CHÉP vào mỗi worktree (không nối, không commit): cho file bị gitignore mà nhân viên cần đọc, như AGENTS.md.
@@ -137,11 +139,11 @@ export function detectStack(projectRoot) {
 
 const yamlKey = (key) => (/^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key));
 
-export function renderProjectDraft({ name, stack, commands, skipped = [], root = null }) {
+export function renderProjectDraft({ name, stack, commands, skipped = [], root = null, docFolders = false }) {
   const lines = [
     '---',
     '# HỒ SƠ DỰ ÁN (bản nháp do `init` tạo). Ví dụ đầy đủ có chú thích: docs/vi-du/project.web96photobooth.md trong thư mục công cụ.',
-    `name: ${name}`,
+    `name: ${/^[\w.-]+$/.test(name) ? name : JSON.stringify(name)}`,
     `stack: [${stack.join(', ')}]`,
     '',
     '# Gốc dự án. Không khai thì mặc định là thư mục cha của thư mục công cụ (công cụ nằm ở <dự án>/.my-company).',
@@ -157,9 +159,9 @@ export function renderProjectDraft({ name, stack, commands, skipped = [], root =
     '  frontend: []   # ví dụ [src/app, src/components, "!src/app/api"]',
     '  quality:  []   # ví dụ [tests]',
     '  devops:   []   # ví dụ [.github, infra, Dockerfile]',
-    '  design:   []   # ví dụ [docs/design]: đặc tả thiết kế, không phải code giao diện',
-    '  security: []   # ví dụ [docs/security]: nơi người rà soát ghi báo cáo',
-    '  report:   []   # ví dụ [reports]: nơi Team Báo cáo ghi báo cáo mỗi lần push',
+    `  design:   ${docFolders ? '[docs/design, DESIGN.md]' : '[]'}   # ví dụ [docs/design]: đặc tả thiết kế, không phải code giao diện`,
+    `  security: ${docFolders ? '[docs/security]' : '[]'}   # ví dụ [docs/security]: nơi người rà soát ghi báo cáo`,
+    `  report:   ${docFolders ? '[reports]' : '[]'}   # ví dụ [reports]: nơi Team Báo cáo ghi báo cáo mỗi lần push`,
     '',
     '# Lệnh của dự án. `init` chỉ lấy script kiểm tra (test*, typecheck, verify, check*, lint*, build).',
     'commands:',

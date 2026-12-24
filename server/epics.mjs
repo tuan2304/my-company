@@ -1,6 +1,7 @@
 import { describeFolders } from './path-guard.mjs';
 import { UserError } from './errors.mjs';
 import { shorten } from './guard.mjs';
+import { composeOwnerReport, conclusionText, MAX_REWRITES, ownerReportProblem, readOwnerReport } from './owner-report.mjs';
 import { findMember, workersOf } from './teams.mjs';
 import { checkRepo, gitResult, integrateBranches, resolveRef } from './worktree.mjs';
 import { knownFailuresLine } from './project.mjs';
@@ -53,6 +54,7 @@ export class Epics {
   /** @param {import('./runner.mjs').Runner} runner */
   constructor(runner) {
     this.r = runner;
+    this.rewrites = new Map(); // lượt kiểm tra của Giám đốc -> số lần đã bị yêu cầu viết lại báo cáo
   }
 
   get store() {
@@ -97,9 +99,10 @@ export class Epics {
   // ---------- Tạo yêu cầu ----------
 
   async create({ title, prompt, acceptance = '' }) {
-    const cleanTitle = String(title ?? '').trim();
     const cleanPrompt = String(prompt ?? '').trim();
-    if (!cleanTitle) throw new UserError('Thiếu tiêu đề yêu cầu.');
+    // Chủ chỉ cần viết mô tả. Chưa có tiêu đề thì tạm lấy câu đầu, rồi Giám đốc đặt lại cùng tiêu chí hoàn thành (setBrief).
+    const autoBrief = !String(title ?? '').trim();
+    const cleanTitle = autoBrief ? titleFrom(cleanPrompt) : String(title).trim();
     if (!cleanPrompt) throw new UserError('Thiếu mô tả yêu cầu.');
     if (cleanTitle.length > 200 || cleanPrompt.length > 20_000 || String(acceptance).length > 10_000) {
       throw new UserError('Nội dung yêu cầu quá dài.');
@@ -113,7 +116,7 @@ export class Epics {
     } catch (err) {
       throw new UserError(err.message, { cause: err });
     }
-    const epic = this.store.createEpic({ title: cleanTitle, prompt: cleanPrompt, acceptance: String(acceptance), director: director.member.name, baseCommit });
+    const epic = this.store.createEpic({ title: cleanTitle, prompt: cleanPrompt, acceptance: String(acceptance), director: director.member.name, baseCommit, autoBrief });
     const plan = this.r.createDirectorTask({ kind: 'dplan', epic });
     const updated = this.update(epic.id, { plan_task_id: plan.id });
     this.r.log(plan.id, 'job', `Yêu cầu #${epic.id} "${epic.title}" giao cho Giám đốc ${director.member.name}.`);
@@ -139,6 +142,22 @@ export class Epics {
     return `${blocks.join('\n\n')}\n\n## Các việc đã tạo cho yêu cầu này (round ${epic.round})\n${lines}`;
   }
 
+  /** Giám đốc đặt tên và tiêu chí hoàn thành cho yêu cầu mà chủ chỉ viết mô tả. Gọi lại được khi lập lại kế hoạch. */
+  setBrief(task, args) {
+    const epic = this.epicOf(task);
+    if (epic.status !== 'planning') throw new UserError('Chỉ đặt tên và tiêu chí được khi đang lập kế hoạch.');
+    if (!epic.auto_brief) return 'Chủ đã tự đặt tiêu đề cho yêu cầu này, giữ nguyên. Hãy lập kế hoạch tiếp.';
+    const title = String(args.title ?? '').replace(/\s+/g, ' ').trim();
+    const acceptance = String(args.acceptance ?? '').trim();
+    if (title.length < 3 || title.length > 80) throw new UserError('title cần từ 3 đến 80 ký tự.');
+    if (acceptance.length < 15) throw new UserError('acceptance quá ngắn. Hãy viết 2 đến 6 gạch đầu dòng, mỗi dòng là một điều kiểm tra được.');
+    if (acceptance.length > 3000) throw new UserError('acceptance quá dài (tối đa 3.000 ký tự).');
+    this.update(epic.id, { title, acceptance });
+    this.r.update(task.id, { title: `Giám đốc lập kế hoạch: ${title}` });
+    this.log(epic, 'system', `Giám đốc đặt tên yêu cầu: ${title}.`);
+    return 'Đã lưu tên và tiêu chí hoàn thành. Bạn sẽ kiểm tra kết quả theo đúng các tiêu chí này.';
+  }
+
   setContract(task, args) {
     const epic = this.epicOf(task);
     if (epic.status !== 'planning') throw new UserError('Chỉ chốt hợp đồng được khi đang lập kế hoạch.');
@@ -158,6 +177,8 @@ export class Epics {
       if (epic.round >= MAX_REWORK_ROUNDS) throw new UserError('Đã dùng hết lượt làm lại cho yêu cầu này. Hãy kết thúc bằng finish_epic.');
     } else if (epic.status !== 'planning') {
       throw new UserError('Chỉ giao việc cho team được khi đang lập kế hoạch.');
+    } else if (epic.auto_brief && !epic.acceptance.trim()) {
+      throw new UserError('Chủ chỉ viết mô tả. Hãy gọi set_brief để đặt tên và tiêu chí hoàn thành trước khi giao việc.');
     }
 
     const wanted = String(args.team ?? '').trim().toLowerCase();
@@ -200,9 +221,15 @@ export class Epics {
     if (epic.verdict) throw new UserError('Bạn đã kết luận rồi.');
     const verdict = String(args.verdict ?? '');
     if (!['accept', 'attention'].includes(verdict)) throw new UserError('verdict phải là "accept" hoặc "attention".');
-    const report = String(args.report ?? '').trim();
-    if (report.length < 10) throw new UserError('Hãy viết báo cáo cho chủ (ngắn, rõ): đã làm gì, kiểm chứng ra sao, còn gì dang dở.');
-    this.update(epic.id, { verdict, final_report: report });
+    const report = readOwnerReport(args);
+    const rewrites = this.rewrites.get(task.id) ?? 0;
+    const problem = ownerReportProblem(report, { strict: rewrites < MAX_REWRITES });
+    if (problem) {
+      this.rewrites.set(task.id, rewrites + 1);
+      throw new UserError(problem);
+    }
+    this.rewrites.delete(task.id);
+    this.update(epic.id, { verdict, final_report: composeOwnerReport(report) });
     this.log(epic, 'job', `Giám đốc kết luận: ${verdict === 'accept' ? 'đạt, chờ chủ duyệt' : 'cần chủ xem'}.`);
     return verdict === 'accept' ? 'Đã ghi nhận kết luận. Báo cáo sẽ được gửi cho chủ duyệt.' : 'Đã ghi nhận. Yêu cầu được đánh dấu cần chủ xem.';
   }
@@ -239,7 +266,7 @@ export class Epics {
         this.update(epic.id, { status: 'awaiting_result' });
         this.log(epic, 'job', 'Giám đốc đã kiểm tra xong. Chờ chủ duyệt kết quả.');
       } else if (epic.verdict === 'attention') {
-        this.finishEpic(epic, { status: 'attention', error: `Giám đốc đánh giá chưa đạt: ${shorten(epic.final_report ?? '', 400)}` });
+        this.finishEpic(epic, { status: 'attention', error: `Giám đốc đánh giá chưa đạt: ${conclusionText(epic.final_report)}` });
       } else {
         // subject_id của lượt kiểm tra ghi đợt làm lại mà nó thuộc về (xem runner.createDirectorTask).
         const reviews = this.store.epicTasks(epic.id).filter((t) => t.kind === 'dreview' && t.subject_id === epic.round).length;
@@ -565,7 +592,12 @@ export class Epics {
 
   buildPlanPrompt(epic, feedback) {
     const lines = [`# Yêu cầu #${epic.id}: ${epic.title}`, `epic_id: ${epic.id}`, '', epic.prompt];
-    if (epic.acceptance?.trim()) lines.push('', '## Tiêu chí hoàn thành của cả yêu cầu', epic.acceptance.trim());
+    if (epic.acceptance?.trim()) lines.push('', `## Tiêu chí hoàn thành của cả yêu cầu${epic.auto_brief ? ' (bạn đã đặt ở lần trước, sửa bằng set_brief nếu cần)' : ''}`, epic.acceptance.trim());
+    else if (epic.auto_brief) {
+      lines.push('', '## Chủ chỉ viết mô tả ở trên, phần còn lại bạn lo',
+        'Đọc code liên quan rồi gọi set_brief (tên ngắn và tiêu chí hoàn thành) TRƯỚC khi giao việc. Mô tả có thể viết vội, sai chính tả hoặc thiếu ý: hiểu theo ý hợp lý nhất, không tự thêm tính năng chủ không nhắc tới, và ghi những gì bạn tự chọn vào "Điều cần bạn để ý" của kế hoạch.',
+        'Tự chọn cỡ việc cho vừa: việc nhỏ (sửa chữ, chỉnh màu, một lỗi) thì chỉ giao MỘT việc cho MỘT team, không cần hợp đồng chung.');
+    }
     if (feedback) lines.push('', '## Nhận xét của chủ về kế hoạch trước (bắt buộc sửa theo)', feedback);
     lines.push('', 'Hãy đọc code liên quan, gọi get_company_overview, rồi lập kế hoạch: chốt hợp đồng chung bằng set_contract (nếu việc cắt ngang nhiều team) và giao việc cho từng team bằng create_team_job.');
     return lines.join('\n');
@@ -580,7 +612,7 @@ export class Epics {
       '',
       '## Yêu cầu gốc của chủ',
       epic.prompt,
-      epic.acceptance?.trim() ? `\n### Tiêu chí hoàn thành\n${epic.acceptance.trim()}` : '',
+      epic.acceptance?.trim() ? `\n### Tiêu chí hoàn thành${epic.auto_brief ? ' (bạn đặt khi lập kế hoạch; nếu lệch với lời chủ thì lời chủ thắng)' : ''}\n${epic.acceptance.trim()}` : '',
       '',
     ];
     if (epic.contract) lines.push('## Hợp đồng chung đã chốt', epic.contract, '');
@@ -596,6 +628,16 @@ export class Epics {
     lines.push('', `Mã nguồn đã ghép nằm ở thư mục hiện tại (nhánh ${epic.merge_branch}). Hãy tự đọc code và chạy lệnh test của dự án để kiểm chứng, rồi kết luận.`);
     return lines.join('\n');
   }
+}
+
+/** Tiêu đề tạm từ lời chủ: câu hoặc dòng đầu, bỏ link, cắt gọn ở ranh giới từ. */
+export function titleFrom(prompt) {
+  const text = prompt.replace(/https?:\/\/\S+/gi, ' ');
+  const line = text.split('\n').map((l) => l.replace(/^\s*(?:[-*#>]+|\d+[.)])\s+/, '').replace(/\s+/g, ' ').trim()).find((l) => /\p{L}/u.test(l)) ?? '';
+  const first = line.split(/(?<=[.!?])\s/)[0].replace(/[\s.:,;]+$/, '');
+  if (!first) return 'Yêu cầu mới';
+  const cut = first.length <= 70 ? first : `${first.slice(0, 70).replace(/\s+\S*$/, '')}...`;
+  return cut[0].toUpperCase() + cut.slice(1);
 }
 
 export function buildDirectorSystemPrompt({ member, team, role, project, kind }) {
@@ -625,7 +667,8 @@ export function buildDirectorSystemPrompt({ member, team, role, project, kind })
         '- Mỗi việc cho team phải đủ rõ để Trưởng nhóm chia nhỏ mà không cần hỏi lại: mục tiêu, phạm vi (thư mục/file), ràng buộc, tiêu chí hoàn thành kiểm chứng được. Đừng mô tả quá chi tiết từng dòng code.',
         '- Chỉ tạo việc cho team khi thật sự cần. Mỗi việc đều tốn hạn mức, và tối đa 6 việc.',
         '- Mỗi việc cho team phải VỪA SỨC: Trưởng nhóm chỉ chia được tối đa 5 việc con, mỗi việc con khoảng 3 file (nhân viên hết lượt nếu ôm nhiều hơn). Yêu cầu to thì tách thành nhiều việc cho cùng một team theo từng bước (ví dụ migration, rồi API, rồi giao diện), bước sau khai depends_on bước trước, thay vì một việc "làm hết tính năng X".',
-        '- Bạn không tự viết code. Khi xong, kết thúc bằng một đoạn tóm tắt kế hoạch ngắn, rõ cho chủ duyệt: hợp đồng chính, team nào làm gì, thứ tự phụ thuộc.',
+        '- Bạn không tự viết code. Khi xong, kết thúc bằng bản kế hoạch cho CHỦ duyệt. Chủ không đọc code, nên ba mục đầu viết bằng lời thường (người dùng sẽ thấy gì, bấm gì), không tên file, không lệnh. Đúng các mục sau, mỗi mục là một tiêu đề "## ":',
+        '  "## Kết luận" (1 đến 3 câu: sẽ làm gì, khoảng bao nhiêu việc), "## Bạn sẽ nhận được gì" (gạch đầu dòng), "## Điều cần bạn để ý" (giả định bạn đã tự chọn, phần sẽ không làm, rủi ro), "## Chi tiết kỹ thuật" (hợp đồng chính, team nào làm gì, thứ tự phụ thuộc).',
         '- Không có người trực tiếp để hỏi. Thiếu thông tin thì chọn phương án hợp lý nhất và ghi giả định vào kế hoạch.',
         '- Mỗi lần chỉ chạy MỘT lệnh Bash, không nối bằng &&, ; hay | và không dùng cd.',
       ].join('\n'),
@@ -635,10 +678,12 @@ export function buildDirectorSystemPrompt({ member, team, role, project, kind })
       [
         '## Cách kiểm tra kết quả',
         '- Đọc yêu cầu gốc, hợp đồng, báo cáo của từng team. Mã đã ghép nằm ở thư mục hiện tại: tự đọc code, dùng git diff/log/show/status và chạy lệnh test của dự án để kiểm chứng, đừng chỉ tin báo cáo.',
+        '- Yêu cầu có phần nhìn thấy được: nếu bạn có công cụ view_page thì mở trang và thử luồng chính như một khách hàng (cỡ máy tính và điện thoại) trước khi kết luận.',
         '- Nếu đạt: gọi finish_epic với verdict "accept" và báo cáo cho chủ.',
         '- Nếu phát hiện lỗi cụ thể cần sửa và còn lượt làm lại: giao việc sửa bằng create_team_job (nêu rõ lỗi, cách tái hiện, mong đợi). Việc đó bắt đầu ngay trên mã đã ghép. Bạn chỉ có MỘT đợt làm lại, và khi đã giao việc sửa thì KHÔNG gọi finish_epic trong lượt này.',
         '- Nếu chưa đạt mà không còn lượt làm lại: gọi finish_epic với verdict "attention" và nêu rõ lỗi còn lại.',
-        '- Báo cáo cho chủ bằng tiếng Việt, ngắn gọn: đã làm gì và team nào làm, kiểm chứng thế nào, điều còn dang dở hoặc rủi ro.',
+        '- Báo cáo bằng tiếng Việt cho CHỦ, là người KHÔNG đọc code. conclusion, results, remaining, next_steps phải viết bằng lời thường: người dùng thấy gì, làm được gì, bị ảnh hưởng thế nào. Tên file, lệnh, tên hàm, số việc chỉ được nằm trong report (chi tiết kỹ thuật). Phần nào chưa tự kiểm chứng được thì nói thẳng trong remaining.',
+        '- Ví dụ. Kém: "`session-history.ts` chưa kiểm lại công tắc trước khi ghi (LS-03)". Tốt: "Nếu khách bấm Xóa tất cả đúng lúc máy đang lưu, ảnh đó vẫn còn lại trong lịch sử."',
         '- Bạn không tự sửa code. Mỗi lần chỉ chạy MỘT lệnh Bash, không nối bằng &&, ; hay | và không dùng cd.',
       ].join('\n'),
     );

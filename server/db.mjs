@@ -213,6 +213,8 @@ const EXTRA_COLUMNS = [
   ['tech_from', 'TEXT'],
   ['tech_handoffs', 'INTEGER NOT NULL DEFAULT 0'],
   ['merge_fix', 'TEXT'],
+  // Số lần hệ thống tự cho làm tiếp sau khi agy dừng phiên vì một lệnh shell bị từ chối (tối đa 2; xem runner.finalize).
+  ['denied_continues', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 // Cột thêm cho bảng jobs ở giai đoạn 3: việc lớn của team nằm trong một yêu cầu, có thể phụ thuộc việc khác.
@@ -231,6 +233,8 @@ const JOB_EXTRA_COLUMNS = [
 // Cột thêm cho bảng epics.
 const EPIC_EXTRA_COLUMNS = [
   ['merge_fixes', 'TEXT'],
+  // 1 = chủ chỉ viết mô tả: tiêu đề và tiêu chí do Giám đốc đặt khi lập kế hoạch (set_brief).
+  ['auto_brief', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 const SCHEDULE_COLUMNS = new Set([
@@ -238,7 +242,7 @@ const SCHEDULE_COLUMNS = new Set([
 ]);
 
 const EPIC_COLUMNS = new Set([
-  'status', 'contract', 'plan_summary', 'plan_feedback', 'result_feedback', 'verdict', 'final_report', 'summary',
+  'title', 'acceptance', 'status', 'contract', 'plan_summary', 'plan_feedback', 'result_feedback', 'verdict', 'final_report', 'summary',
   'error', 'merge_branch', 'merge_worktree', 'conflict_files', 'plan_task_id', 'round', 'replans', 'finished_at', 'merge_fixes',
 ]);
 
@@ -272,10 +276,10 @@ function migrate(db) {
 }
 
 const TASK_COLUMNS = new Set([
-  'level', 'level_source', 'level_reason', 'escalations', 'revisions', 'review_feedback', 'files', 'verdict', 'epic_id',
+  'title', 'level', 'level_source', 'level_reason', 'escalations', 'revisions', 'review_feedback', 'files', 'verdict', 'epic_id',
   'failure_code', 'owner_guidance', 'recoveries', 'auto_retries', 'ask_owner_id', 'engine', 'handoff_from',
   'auto_continues', 'partial', 'reassigns', 'system_note', 'start_from', 'scope_drift', 'member', 'role',
-  'tech_from', 'tech_handoffs', 'merge_fix',
+  'tech_from', 'tech_handoffs', 'merge_fix', 'denied_continues',
   'status', 'model', 'effort', 'session_id', 'worktree', 'branch', 'base_commit', 'attempts', 'result',
   'error', 'changed_files', 'turns', 'duration_ms', 'input_tokens', 'output_tokens', 'cache_read_tokens',
   'cache_creation_tokens', 'est_cost_usd', 'resume_at', 'started_at', 'finished_at',
@@ -337,13 +341,13 @@ export class Store {
 
   // ---- Yêu cầu của chủ giao cho cả công ty (epic) ----
 
-  createEpic({ title, prompt, acceptance = '', director, baseCommit = null }) {
+  createEpic({ title, prompt, acceptance = '', director, baseCommit = null, autoBrief = false }) {
     const info = this.db
       .prepare(
-        `INSERT INTO epics (title, prompt, acceptance, director, status, base_commit, created_at)
-         VALUES (?, ?, ?, ?, 'planning', ?, ?)`,
+        `INSERT INTO epics (title, prompt, acceptance, director, status, base_commit, auto_brief, created_at)
+         VALUES (?, ?, ?, ?, 'planning', ?, ?, ?)`,
       )
-      .run(title, prompt, acceptance, director, baseCommit, Date.now());
+      .run(title, prompt, acceptance, director, baseCommit, autoBrief ? 1 : 0, Date.now());
     return this.getEpic(Number(info.lastInsertRowid));
   }
 
@@ -593,14 +597,15 @@ export class Store {
     return this.db.prepare('SELECT * FROM tasks WHERE epic_id = ? ORDER BY id ASC').all(epicId);
   }
 
-  /** Các sự kiện đáng chú ý gần đây của mọi việc, mới nhất trước: dùng cho "nhật ký hội thoại" giữa các tầng. */
-  recentFeed(kinds, limit = 100) {
+  /** Các sự kiện đáng chú ý gần đây của mọi việc, mới nhất trước: dùng cho "nhật ký hội thoại" giữa các tầng.
+   * `tools`: kèm cả lệnh gọi công cụ của công ty (chữ máy). Cửa sổ Tin nhắn không cần vì mỗi lệnh đã có một dòng kể lại bằng lời. */
+  recentFeed(kinds, limit = 100, { tools = true } = {}) {
     const marks = kinds.map(() => '?').join(',');
     return this.db
       .prepare(
-        `SELECT e.id, e.task_id, e.ts, e.kind, e.summary, t.member, t.title AS task_title, t.kind AS task_kind
+        `SELECT e.id, e.task_id, e.ts, e.kind, e.summary, t.member, t.epic_id, t.title AS task_title, t.kind AS task_kind
          FROM events e JOIN tasks t ON t.id = e.task_id
-         WHERE e.kind IN (${marks}) OR (e.kind = 'tool' AND e.summary LIKE 'mcp__company__%' AND e.summary NOT LIKE 'mcp__company__ask%' AND e.summary NOT LIKE 'mcp__company__call_meeting%')
+         WHERE e.kind IN (${marks})${tools ? ` OR (e.kind = 'tool' AND e.summary LIKE 'mcp__company__%' AND e.summary NOT LIKE 'mcp__company__ask%' AND e.summary NOT LIKE 'mcp__company__call_meeting%')` : ''}
          ORDER BY e.id DESC LIMIT ?`,
       )
       .all(...kinds, limit);

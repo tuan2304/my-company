@@ -26,6 +26,21 @@ export function setTheme(theme: Theme): void {
   }
 }
 
+/**
+ * Đổi chủ đề mà cả cảnh văn phòng lẫn các cửa sổ mờ dần từ cũ sang mới, thay vì chớp một cái. Trình duyệt chưa hỗ trợ hoặc
+ * người dùng tắt chuyển động thì đổi ngay.
+ */
+export function setThemeSmoothly(theme: Theme): void {
+  if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setTheme(theme);
+  const change = document.startViewTransition(async () => {
+    setTheme(theme);
+    // Chờ React dựng xong cảnh ngày/đêm rồi mới chụp hình mới để mờ sang.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  change.ready.catch(() => {}); // tab đang ẩn: trình duyệt bỏ hiệu ứng, chủ đề vẫn đổi
+  return undefined;
+}
+
 /** Chủ đề đang dùng (sáng = cảnh ban ngày, tối = cảnh ban đêm). */
 export function useTheme(): Theme {
   return useSyncExternalStore(subscribe, read, () => 'dark');

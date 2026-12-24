@@ -20,7 +20,7 @@ import { branchExists, git, gitResult } from './worktree.mjs';
  */
 
 /** Mã lỗi mà kỹ thuật viên có cơ may sửa. Lỗi của máy (không có claude, engine không hỗ trợ, nhân viên bị xóa) thì không. */
-export const TECH_CODES = ['crash', 'error_result', 'internal', 'max_turns', 'timeout', 'no_changes', 'other', 'rejected_final'];
+export const TECH_CODES = ['crash', 'error_result', 'internal', 'max_turns', 'timeout', 'denied', 'no_changes', 'other', 'rejected_final'];
 
 // Mỗi nhánh chỉ tự nhờ gỡ xung đột một lần; cả việc lớn/yêu cầu tối đa ba lần (nhiều nhánh có thể lần lượt xung đột).
 const MAX_AUTO_MERGE_FIXES = 3;
@@ -141,7 +141,7 @@ export class Technicians {
       status: 'queued', member: tech.member.name, role: tech.role.id, model: tech.role.model, effort: tech.role.effort, level: 'hard', level_source: 'auto',
       tech_from: from, tech_handoffs: task.tech_handoffs + 1,
       error: null, failure_code: null, finished_at: null, resume_at: null, session_id: null, handoff_from: null,
-      auto_retries: 0, auto_continues: 0, escalations: 0, partial: 0, revisions: 0, review_feedback: null,
+      auto_retries: 0, auto_continues: 0, denied_continues: 0, escalations: 0, partial: 0, revisions: 0, review_feedback: null,
       result: null, scope_drift: null, system_note: caseFile, owner_guidance: note,
     };
     // Thư mục làm việc còn thì làm tiếp ngay trên đó. Mất thì dựng lại từ nhánh (nếu nhánh có bài dở).
@@ -179,6 +179,7 @@ export class Technicians {
     const tried = [
       task.auto_retries ? `tự thử lại ${task.auto_retries} lần` : '',
       task.auto_continues ? `tự cho làm tiếp ${task.auto_continues} lần` : '',
+      task.denied_continues ? `tự cho làm tiếp ${task.denied_continues} lần sau khi agy từ chối lệnh` : '',
       task.escalations ? `tự nâng model ${task.escalations} lần` : '',
       task.reassigns ? `tự giao lại cho người khác ${task.reassigns} lần` : '',
       task.recoveries ? `chủ đã cứu ${task.recoveries} lần` : '',

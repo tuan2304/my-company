@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
 import type { Job, TeamSummary } from '@/lib/types';
+import LevelHint from './LevelHint';
+import LinkHint from './LinkHint';
 import TemplatePicker from './TemplatePicker';
 
 interface Props {
@@ -54,6 +56,7 @@ export default function JobForm({ teams, disabled, onCreated }: Props) {
       <p className="muted">
         Trưởng nhóm sẽ đọc code, chia thành các việc con cho từng nhân viên, duyệt bài họ nộp (trả lại nếu chưa đạt) rồi gộp các nhánh đã duyệt.
       </p>
+      <LevelHint />
       <TemplatePicker
         kind="job"
         onFill={(f) => {
@@ -84,6 +87,7 @@ export default function JobForm({ teams, disabled, onCreated }: Props) {
       <label>
         Mô tả việc lớn
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={6} placeholder="Mục tiêu, yêu cầu, ràng buộc. Trưởng nhóm sẽ tự đọc code để chia việc." required />
+        <LinkHint text={prompt} />
       </label>
       <label>
         Tiêu chí hoàn thành của cả việc <span className="muted">(không bắt buộc)</span>

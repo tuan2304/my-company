@@ -12,7 +12,7 @@ import { sanitizedEnv } from '../guard.mjs';
  *   taskArgs / answerArgs / leadArgs   tham số cho lượt làm việc, lượt trả lời câu hỏi, lượt của Trưởng nhóm
  *   triageArgs(rubric)              tham số cho lần đánh giá độ khó
  *   parseTriageOutput(stdout)       { result, isError, usage, costUsd } hoặc null
- *   guardSettings(guardScript)      nội dung file cấu hình hook chặn file ngoài phạm vi
+ *   guardSettings(guardScript, { gateScript })   nội dung file cấu hình hook chặn file ngoài phạm vi, kèm cổng skill nếu có gateScript
  *   parseLine(line)                 mảng sự kiện dạng Claude, hoặc null nếu dòng không đọc được
  *   missingHint(cfg)                gợi ý khi không tìm thấy lệnh
  *   doctor(cfg, { run, result })    các kiểm tra cho `my-company doctor`
@@ -108,7 +108,7 @@ export function buildAnswerArgs({ model, effort, maxTurns, systemFile, settingsF
 }
 
 /** Tham số cho lượt làm việc của Trưởng nhóm (lập kế hoạch hoặc duyệt bài): chỉ đọc + công cụ của công ty. */
-export function buildLeadArgs({ model, effort, maxTurns, systemFile, mcpConfigFile, settingsFile, mcpTools, session, extraBash = [] }) {
+export function buildLeadArgs({ model, effort, maxTurns, systemFile, mcpConfigFile, settingsFile, mcpTools, session, extraBash = [], addDirs = [] }) {
   const allowed = [
     'Read', 'Grep', 'Glob',
     ...[...LEAD_GIT, ...extraBash].flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]),
@@ -130,6 +130,7 @@ export function buildLeadArgs({ model, effort, maxTurns, systemFile, mcpConfigFi
     '--allowedTools', allowed.join(','),
     '--disallowedTools', [...ALWAYS_DENIED, ...LEAD_GIT.map((c) => `Bash(${c} *--output*)`)].join(','),
   ];
+  for (const dir of addDirs) args.push('--add-dir', dir);
   if (session) args.push('--resume', session);
   return args;
 }
@@ -149,9 +150,11 @@ export function buildTriageArgs(rubric) {
   ];
 }
 
-/** Nội dung file --settings: hook PreToolUse chặn cứng file ngoài phạm vi và duyệt thêm lệnh Bash theo luật công ty (xem path-guard.mjs). */
-export function buildGuardSettings(guardScript) {
+/** Nội dung file --settings: hook PreToolUse chặn cứng file ngoài phạm vi và duyệt thêm lệnh Bash theo luật công ty (xem path-guard.mjs).
+ * `gateScript` (lượt của nhân viên): thêm cổng ép dùng skill bắt buộc trước khi làm và trước khi nộp bài (xem skill-gate.mjs). */
+export function buildGuardSettings(guardScript, { gateScript = null } = {}) {
   const script = guardScript.split('\\').join('/');
+  const gate = gateScript ? [{ type: 'command', command: `node "${gateScript.split('\\').join('/')}"` }] : null;
   return {
     hooks: {
       PreToolUse: [
@@ -159,7 +162,12 @@ export function buildGuardSettings(guardScript) {
           matcher: 'Edit|Write|MultiEdit|NotebookEdit|Read|Bash',
           hooks: [{ type: 'command', command: `node "${script}"` }],
         },
+        ...(gate ? [
+          { matcher: 'Skill|Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: gate },
+          { matcher: 'mcp__company__ask_.*', hooks: gate },
+        ] : []),
       ],
+      ...(gate ? { Stop: [{ hooks: gate }] } : {}),
     },
   };
 }
