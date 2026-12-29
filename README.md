@@ -65,7 +65,7 @@ npm install
 
 **Hoặc chạy bằng lệnh:** `npm start`, rồi mở http://localhost:4310. Dừng bằng `Ctrl+C`.
 
-Lần mở đầu tiên mất khoảng một phút để dựng giao diện. App tự mở **Hướng dẫn** với từng bước đầu tiên; mở lại lúc nào cũng được ở menu **Hướng dẫn** trên cùng. Tóm tắt:
+Lần mở đầu tiên mất khoảng một phút để dựng giao diện. App tự mở **Hướng dẫn** với từng bước đầu tiên; mở lại lúc nào cũng được ở menu **Hướng dẫn** trên cùng hoặc trong **Cài đặt**. Tóm tắt:
 
 1. Bấm **Thêm thư mục** ở thanh bên và chọn thư mục dự án của bạn. Chưa có git thì công ty tạo giúp (có hỏi trước).
 2. Khai lệnh nhân viên được chạy, ví dụ `npm test`, trong hồ sơ dự án. **Chưa khai thì họ không chạy được lệnh nào, kể cả test.** Có sẵn câu lệnh mẫu để nhờ AI điền giúp: [Hồ sơ dự án](docs/CAI-DAT.md#hồ-sơ-dự-án).

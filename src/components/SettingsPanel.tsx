@@ -10,7 +10,7 @@ import TelegramSection from './TelegramSection';
 type Send = (action: string, body?: unknown) => Promise<boolean>;
 
 /** Cài đặt chung của công ty, dùng cho mọi dự án. */
-export default function SettingsPanel({ now }: { now: number }) {
+export default function SettingsPanel({ now, onGuide }: { now: number; onGuide: () => void }) {
   const [data, setData] = useState<CompanySettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -45,6 +45,12 @@ export default function SettingsPanel({ now }: { now: number }) {
   return (
     <div className="settings">
       {error && <p className="error" role="alert">{error}</p>}
+      <div className="set-card">
+        <div className="set-row">
+          <span>Hướng dẫn<em> các bước bắt đầu, ai làm gì, câu hỏi hay gặp</em></span>
+          <button type="button" className="secondary small" onClick={onGuide}>Mở hướng dẫn</button>
+        </div>
+      </div>
       <Memory data={data} send={send} />
       <TelegramSection />
       <Cap data={data} send={send} />

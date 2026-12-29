@@ -952,7 +952,7 @@ export default function Dashboard() {
       )}
       {isOpen('settings') && (
         <Window {...windowProps('settings')}>
-          <SettingsPanel now={now} />
+          <SettingsPanel now={now} onGuide={() => openPanel('guide')} />
         </Window>
       )}
 
