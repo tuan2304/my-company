@@ -16,6 +16,7 @@ import {
 } from '../server/skills.mjs';
 import { loadTeams } from '../server/teams.mjs';
 import { checkRepo } from '../server/worktree.mjs';
+import { markBuilt, uiFresh, uiVersion } from '../server/version.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -156,14 +157,16 @@ async function cmdInit(cfg) {
 }
 
 async function ensureBuilt() {
-  if (fs.existsSync(path.join(TOOL_DIR, '.next', 'BUILD_ID'))) return;
-  console.log('Lần đầu chạy: đang build giao diện (vài chục giây)...');
+  if (uiFresh(TOOL_DIR)) return;
+  console.log('Đang dựng giao diện cho bản này (vài chục giây)...');
+  const version = uiVersion(TOOL_DIR);
   const nextBin = path.join(TOOL_DIR, 'node_modules', 'next', 'dist', 'bin', 'next');
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [nextBin, 'build'], { cwd: TOOL_DIR, stdio: 'inherit', windowsHide: true });
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`next build thoát với mã ${code}`))));
     child.on('error', reject);
   });
+  markBuilt(TOOL_DIR, version);
 }
 
 /**

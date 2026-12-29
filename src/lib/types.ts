@@ -353,6 +353,15 @@ export interface EngineUsage {
   groups: { name: string; windows: { name: string; utilization: number | null; left: number | null; resetsAt: number | null }[] }[];
 }
 
+/** Bản đang chạy so với mã nguồn trên máy. */
+export interface AppVersion {
+  outdated: boolean;
+  /** Mở như app thì tự cập nhật được; chạy bằng cửa sổ lệnh thì chủ tự chạy lại. */
+  canUpdate: boolean;
+  busy: number;
+  pid: number | null;
+}
+
 export interface GmailInfo {
   ready: boolean;
   on: boolean;

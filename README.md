@@ -61,7 +61,7 @@ cd my-company
 npm install
 ```
 
-**Mở như một app (Windows):** bấm đúp **`Cai-app.cmd`**. Desktop và menu Start sẽ có biểu tượng My Company. Từ đó chỉ cần bấm biểu tượng, không phải gõ lệnh. Đóng cửa sổ thì công ty vẫn chạy ngầm; muốn dừng hẳn thì vào menu **My Company → Tắt hẳn My Company**.
+**Mở như một app (Windows):** bấm đúp **`Cai-app.cmd`**. Desktop và menu Start sẽ có biểu tượng My Company. Từ đó chỉ cần bấm biểu tượng, không phải gõ lệnh. Đóng cửa sổ thì công ty vẫn chạy ngầm; muốn dừng hẳn thì vào menu **My Company → Tắt hẳn My Company**. Vừa tải bản mới về (`git pull`) thì app tự báo, bấm **Cập nhật** là xong.
 
 **Hoặc chạy bằng lệnh:** `npm start`, rồi mở http://localhost:4310. Dừng bằng `Ctrl+C`.
 

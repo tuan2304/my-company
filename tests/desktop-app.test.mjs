@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
-import { probe, serveSplash, shortcutScript } from '../bin/app.mjs';
+import { probe, retireOld, serveSplash, shortcutScript, waitGone } from '../bin/app.mjs';
 import { startServer } from '../server/index.mjs';
+import { markBuilt, uiFresh, uiVersion, watchVersion } from '../server/version.mjs';
 import { formatWhen, liveUsage } from '../src/lib/format.ts';
 import { makeProject, removeDir, testConfig, tmpDir, waitFor } from './helpers.mjs';
 
@@ -64,4 +65,56 @@ test('trang chờ: chuyển sang công ty khi máy chủ lên, nói lý do khi m
     await plain.close();
     removeDir(root);
   }
+});
+
+test('nhận ra bản mới: mã đổi thì báo cũ, giao diện chỉ dựng lại khi phần giao diện đổi', () => {
+  const root = tmpDir();
+  try {
+    for (const [file, text] of [['src/a.ts', '1'], ['server/b.mjs', '1'], ['README.md', '1'], ['.next/BUILD_ID', 'x']]) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    }
+    assert.equal(uiFresh(root), false, 'bản dựng từ trước, không rõ của mã nào: dựng lại một lần');
+    markBuilt(root, uiVersion(root));
+    assert.equal(uiFresh(root), true);
+    let now = 0;
+    const outdated = watchVersion(root, { now: () => now });
+    const later = () => { now += 20_000; return outdated(); };
+    fs.writeFileSync(path.join(root, 'README.md'), '2');
+    assert.equal(later(), false);
+    fs.writeFileSync(path.join(root, 'server/b.mjs'), '2');
+    assert.equal(later(), true);
+    assert.equal(uiFresh(root), true, 'chỉ máy chủ đổi thì không phải dựng lại giao diện');
+    fs.writeFileSync(path.join(root, 'server/b.mjs'), '1');
+    assert.equal(later(), false, 'trả lại như cũ thì thôi báo');
+    fs.writeFileSync(path.join(root, 'src/a.ts'), '2');
+    assert.equal(later(), true);
+    assert.equal(uiFresh(root), false);
+  } finally {
+    removeDir(root);
+  }
+});
+
+test('mở bằng biểu tượng: bản cũ đang rảnh thì tắt để mở bản mới; đang có người làm hoặc bản chưa cũ thì để yên', async () => {
+  const seen = [];
+  let info = {};
+  let open = true;
+  const server = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.end(JSON.stringify(req.url === '/api/app' ? info : { ok: true }));
+    if (req.url === '/api/quit') { open = false; server.close(); server.closeAllConnections(); }
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const base = { outdated: true, canUpdate: true, busy: 0, pid: null };
+  for (const other of [{ outdated: false }, { canUpdate: false }, { busy: 2 }]) {
+    info = { ...base, ...other };
+    assert.equal(await retireOld(url), false);
+  }
+  assert.ok(!seen.includes('POST /api/quit'));
+  assert.equal(await waitGone({ url, timeout: 500 }), false, 'bản cũ chưa tắt thì không mở chồng');
+  info = base;
+  await retireOld(url);
+  assert.equal(open, false);
+  assert.equal(await waitGone({ url, timeout: 3000 }), true);
 });

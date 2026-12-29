@@ -2,6 +2,7 @@
 /**
  * Mở My Company như một ứng dụng trên máy: chạy máy chủ ngầm (nếu chưa chạy) rồi mở một cửa sổ riêng, không thanh địa chỉ.
  *   node bin/app.mjs             mở ứng dụng
+ *   node bin/app.mjs --sau <pid>  (nút Cập nhật gọi) chờ bản cũ tắt hẳn rồi chạy bản mới ở chế độ ngầm
  *   node bin/app.mjs --install   tạo biểu tượng trên Desktop và trong menu Start (Windows; Cai-app.cmd gọi lệnh này)
  */
 import { execFile, spawn } from 'node:child_process';
@@ -65,6 +66,38 @@ export async function serveSplash({ state, target = URL_APP, onDone = () => {} }
   return { server, url: `http://127.0.0.1:${port}/` };
 }
 
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Chờ bản cũ tắt hẳn. Quá lâu thì trả false: không mở chồng hai bản lên cùng một kho dữ liệu. */
+export async function waitGone({ pid = null, url = URL_APP, timeout = 60_000 } = {}) {
+  const until = Date.now() + timeout;
+  while (Date.now() < until) {
+    if (!(pid && alive(pid)) && (await probe(url)) === 'no') return true;
+    await sleep(300);
+  }
+  return false;
+}
+
+/** Mã nguồn trên đĩa đã mới hơn bản đang chạy ngầm, và không ai đang làm việc: tắt bản cũ để mở bản mới luôn. */
+export async function retireOld(url = URL_APP) {
+  try {
+    const info = await (await fetch(`${url}/api/app`, { signal: AbortSignal.timeout(5000) })).json();
+    if (!info.outdated || !info.canUpdate || info.busy > 0) return false;
+    const res = await fetch(`${url}/api/quit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    return res.ok && (await waitGone({ pid: info.pid, url }));
+  } catch {
+    return false; // bản quá cũ chưa biết trả lời, hoặc đang bận: cứ mở như thường
+  }
+}
+
 function openWindow(url) {
   const browser = findBrowser();
   if (!browser) {
@@ -111,12 +144,18 @@ function install() {
 
 async function main() {
   if (process.argv.includes('--install')) return install();
+  const after = process.argv.indexOf('--sau');
+  if (after > 0) {
+    if (!(await waitGone({ pid: Number(process.argv[after + 1]) || null }))) return 1;
+    startServer();
+    return 0;
+  }
   const state = await probe();
   if (state === 'other') {
     console.error(`Cổng ${PORT} đang bị chương trình khác dùng. Đặt biến OFFICE_PORT sang số khác rồi mở lại.`);
     return 1;
   }
-  if (state === 'yes') {
+  if (state === 'yes' && !(await retireOld())) {
     openWindow(URL_APP);
     return 0;
   }

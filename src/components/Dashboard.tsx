@@ -9,7 +9,7 @@ import { disableNotifications, enableNotifications, notificationsSupported, resy
 import { ownerRequests } from '@/office/status';
 import { SEASON_CHOICES, type SeasonChoice } from '@/office/season';
 import { setThemeSmoothly, useTheme } from '@/lib/theme';
-import type { AppState, CompanyState, EngineInfo, Epic, Job, ProjectEntry, Task, TaskEvent, TeamSummary } from '@/lib/types';
+import type { AppState, AppVersion, CompanyState, EngineInfo, Epic, Job, ProjectEntry, Task, TaskEvent, TeamSummary } from '@/lib/types';
 import Board from './Board';
 import EpicDetail from './EpicDetail';
 import EnginesPanel from './EnginesPanel';
@@ -135,6 +135,8 @@ export default function Dashboard() {
   const [picking, setPicking] = useState(false);
   const [projectError, setProjectError] = useState<string | null>(null);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const [update, setUpdate] = useState<AppVersion | null>(null);
+  const [updating, setUpdating] = useState(false);
   const [needsOpen, setNeedsOpen] = useState(false);
   // Ý tưởng đang được đưa sang ô giao việc: giao xong thì gỡ khỏi danh sách. `n` để ô giao việc đọc lại bản nháp.
   const [idea, setIdea] = useState<{ id: number | null; n: number; ask?: boolean }>({ id: null, n: 0 });
@@ -380,6 +382,15 @@ export default function Dashboard() {
     const timer = setTimeout(() => openWindow('projects'), 0);
     return () => clearTimeout(timer);
   }, [noProject, openWindow]);
+
+  // Mã nguồn vừa được cập nhật mà công ty vẫn chạy bản cũ (đóng cửa sổ không tắt công ty): hỏi mỗi phút và khi quay lại cửa sổ.
+  useEffect(() => {
+    const check = () => void api<AppVersion>('/api/app').then((v) => setUpdate(v.outdated ? v : null)).catch(() => {});
+    const first = setTimeout(check, 1500);
+    const timer = setInterval(check, 60_000);
+    window.addEventListener('focus', check);
+    return () => { clearTimeout(first); clearInterval(timer); window.removeEventListener('focus', check); };
+  }, []);
 
   // Người mới (chưa có việc nào, máy này chưa từng xem): mở Hướng dẫn một lần, nằm trên cửa sổ Dự án.
   const fresh = app !== null && epics.length === 0 && tasks.length === 0;
@@ -634,6 +645,24 @@ export default function Dashboard() {
     };
   };
 
+  /** Tắt bản đang chạy, chạy bản mới rồi tải lại trang. Lần đầu chạy bản mới phải dựng giao diện nên mất chừng một phút. */
+  async function updateApp() {
+    if (!update) return;
+    try {
+      await api('/api/update', { method: 'POST' });
+      setUpdating(true);
+      for (let i = 0; i < 300; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const next = await api<AppVersion>('/api/app').catch(() => null);
+        if (next && next.pid !== update.pid) return window.location.reload();
+      }
+      throw new Error('Bản mới chưa chạy được sau 5 phút. Đóng cửa sổ này rồi mở lại bằng biểu tượng My Company để xem lý do.');
+    } catch (err) {
+      setUpdating(false);
+      setError(errorText(err));
+    }
+  }
+
   async function quit() {
     if (!window.confirm(activeCount > 0 ? `${activeCount} người đang làm việc. Tắt bây giờ thì lần mở sau họ làm tiếp. Tắt hẳn?` : 'Tắt hẳn My Company?')) return;
     try {
@@ -651,6 +680,7 @@ export default function Dashboard() {
       groups: [
         [{ label: 'Cài đặt...', onSelect: () => openPanel('settings') }, { label: 'Liên kết AI...', onSelect: () => openPanel('engines') }, { label: 'Mức dùng hạn mức...', onSelect: () => openPanel('usage') }],
         remote ? [{ label: 'Đăng xuất', onSelect: () => void logout() }] : [],
+        update?.canUpdate ? [{ label: 'Cập nhật lên bản mới', onSelect: () => void updateApp() }] : [],
         !remote && app?.desktop ? [{ label: 'Tắt hẳn My Company', hint: 'Đóng cửa sổ thì công ty vẫn chạy ngầm. Mục này mới dừng hẳn; việc đang làm dở sẽ làm tiếp ở lần mở sau.', onSelect: () => void quit() }] : [],
       ],
     },
@@ -825,6 +855,15 @@ export default function Dashboard() {
           <p className="toast">
             <span>{notifyNote}</span>
             <button type="button" className="icon-btn" aria-label="Ẩn thông báo" onClick={() => setNotifyNote(null)}><Icon name="x" size={16} /></button>
+          </p>
+        )}
+        {update && !updating && (
+          <p className="toast">
+            <span>
+              <strong>Có bản mới của My Company.</strong>{' '}
+              {!update.canUpdate ? 'Dừng cửa sổ lệnh bằng Ctrl+C rồi chạy lại để dùng.' : update.busy > 0 ? `${update.busy} người đang làm sẽ làm tiếp sau khi mở lại.` : 'Mất khoảng một phút.'}
+            </span>
+            {update.canUpdate && <button type="button" className="small" onClick={() => void updateApp()}>Cập nhật</button>}
           </p>
         )}
         {app && !connected && <p className="toast toast-error"><Icon name="alert" size={18} /><span>Mất kết nối với máy chủ, đang thử nối lại...</span></p>}
@@ -1066,10 +1105,10 @@ export default function Dashboard() {
         </Window>
       )}
 
-      {switchingTo && (
+      {(switchingTo || updating) && (
         <div className="switching" role="status">
           <span className="switching-ring" aria-hidden="true" />
-          <strong>Đang mở {switchingTo}</strong>
+          <strong>{updating ? 'Đang cập nhật, mất khoảng một phút' : `Đang mở ${switchingTo}`}</strong>
         </div>
       )}
     </main>

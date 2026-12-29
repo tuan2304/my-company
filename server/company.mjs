@@ -6,6 +6,7 @@ import { ownerRequests } from './owner-requests.mjs';
 import { setCurrentProject } from './projects.mjs';
 import { Settings } from './settings.mjs';
 import { Gmail } from './gmail.mjs';
+import { watchVersion } from './version.mjs';
 import { Telegram } from './telegram.mjs';
 import { checkRepo } from './worktree.mjs';
 
@@ -80,6 +81,7 @@ export async function runCompany({ cfg: first, dev = false, withUi = true, overr
       remember();
     },
   };
+  services.outdated = watchVersion(cfg.toolDir);
   services.gmail = new Gmail({ dataDir: cfg.sharedDataDir, google: cfg.gmailApi });
   services.telegram = cfg.telegramApi === null ? null : new Telegram({ dataDir: cfg.sharedDataDir, offices: services.offices, api: cfg.telegramApi, log });
 

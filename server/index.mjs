@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -18,6 +19,7 @@ import { estimateQuota } from './estimate.mjs';
 import { followUp, followUps } from './followup.mjs';
 import { learnFrom } from './learn.mjs';
 import { Notes } from './notes.mjs';
+import { watchVersion } from './version.mjs';
 import { Settings } from './settings.mjs';
 import { MAX_IMAGES_BODY, readImage, saveImages } from './owner-images.mjs';
 import { OwnerPreview } from './owner-preview.mjs';
@@ -122,6 +124,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
   // Phiên đăng nhập và thiết bị nhận thông báo thuộc về công ty, không thuộc dự án nào: chuyển dự án không phải nhập lại PIN.
   const sharedStore = cfg.sharedDataDir === cfg.dataDir ? store : openDb(path.join(cfg.sharedDataDir, 'company.db'));
   const notes = new Notes(sharedStore.db);
+  const outdated = services?.outdated ?? watchVersion(cfg.toolDir);
 
   const config = { teams: [], project: null, error: null };
   const reload = () => {
@@ -351,6 +354,21 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
     // Mở như app thì máy chủ chạy ngầm, không có cửa sổ lệnh để bấm Ctrl+C. Chỉ tắt được từ chính máy này.
     if (method === 'POST' && pathname === '/api/quit') {
       if (ctx.remote || !cfg.desktop) return sendJson(res, 404, { error: 'Không có đường dẫn này.' });
+      sendJson(res, 200, { ok: true });
+      setTimeout(() => process.emit('SIGTERM'), 200);
+      return undefined;
+    }
+
+    // Bản đang chạy có cũ hơn mã nguồn trên đĩa không, và nút Cập nhật (tắt bản cũ, chạy bản mới ở chế độ ngầm).
+    if (method === 'GET' && pathname === '/api/app') {
+      if (ctx.remote) return sendJson(res, 200, { outdated: false, canUpdate: false, busy: 0, pid: null });
+      return sendJson(res, 200, { outdated: outdated(), canUpdate: Boolean(cfg.desktop), busy: runner.running.size + (services?.elsewhere(runner) ?? 0), pid: process.pid });
+    }
+    if (method === 'POST' && pathname === '/api/update') {
+      if (ctx.remote || !cfg.desktop) return sendJson(res, 404, { error: 'Không có đường dẫn này.' });
+      const env = { ...process.env };
+      delete env.NODE_ENV;
+      spawn(process.execPath, [path.join(cfg.toolDir, 'bin', 'app.mjs'), '--sau', String(process.pid)], { cwd: cfg.toolDir, env, detached: true, windowsHide: true, stdio: 'ignore' }).unref();
       sendJson(res, 200, { ok: true });
       setTimeout(() => process.emit('SIGTERM'), 200);
       return undefined;
