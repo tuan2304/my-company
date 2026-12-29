@@ -13,6 +13,7 @@ import { plainText } from '@/lib/markdown';
 import Doc from './Doc';
 import FailurePanel from './FailurePanel';
 import { SentImages } from './ImagePicker';
+import FollowUp from './FollowUp';
 import IntegratePanel from './IntegratePanel';
 import { whenText } from '@/lib/plan-time';
 import OwnerQuestionPanel from './OwnerQuestionPanel';
@@ -24,6 +25,9 @@ interface Props {
   events: TaskEvent[];
   now: number;
   onStop: (id: number) => void;
+  /** Các lần sửa thêm của việc này. */
+  follows?: Task[];
+  onOpen?: (kind: 'task' | 'job' | 'epic', id: number) => void;
 }
 
 type View = 'overview' | 'log' | 'files';
@@ -68,7 +72,7 @@ function mergeFixLine(task: Task): string {
   }
 }
 
-export default function TaskDetail({ task, engines = [], events, now, onStop }: Props) {
+export default function TaskDetail({ task, engines = [], events, now, onStop, follows = [], onOpen = () => {} }: Props) {
   const logRef = useRef<HTMLOListElement>(null);
   // Thẻ con nhớ theo từng việc: mở việc khác thì về thẻ mặc định của việc đó.
   const [picked, setPicked] = useState<{ id: number; view: View } | null>(null);
@@ -92,6 +96,7 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
     );
   }
 
+  const root = task.follow_of ? JSON.parse(task.follow_of) as { kind: 'task' | 'job' | 'epic'; id: number } : null;
   const active = ACTIVE.has(task.status);
   const files = parseFiles(task.changed_files);
   const drift = task.kind === 'work' ? parseScopeDrift(task.scope_drift) : [];
@@ -160,15 +165,25 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
         <div className="dview" role="tabpanel" aria-label="Tổng quan">
           {task.result ? (
             <section>
-              <h3>Kết quả</h3>
+              <h3>{task.kind === 'answer' ? 'Trả lời' : 'Kết quả'}</h3>
               <Doc text={task.result} />
             </section>
           ) : (
             <p className="muted">{active ? 'Chưa có kết quả: việc còn đang chạy. Xem tiến độ ở thẻ Nhật ký.' : 'Không có kết quả.'}</p>
           )}
           <SentImages images={task.images} />
-          {task.kind === 'work' && task.job_id === null && task.epic_id === null && task.status === 'done' && (
-            <IntegratePanel key={`${task.id}:${task.finished_at ?? 0}`} kind="task" id={task.id} />
+          {root && (
+            <section className="integrate">
+              <h3>Sửa thêm cho {root.kind === 'epic' ? 'yêu cầu' : root.kind === 'job' ? 'việc lớn' : 'việc'} #{root.id}</h3>
+              <p>{task.status === 'done' ? 'Phần này đã nằm trong kết quả gốc. Xem thử và nhận ở đó.' : 'Xong thì phần này tự nằm trong kết quả gốc.'}</p>
+              <div className="actions"><button type="button" className="secondary" onClick={() => onOpen(root.kind, root.id)}>Mở kết quả gốc</button></div>
+            </section>
+          )}
+          {task.kind === 'work' && !root && task.job_id === null && task.epic_id === null && task.status === 'done' && (
+            <>
+              <IntegratePanel key={`${task.id}:${task.finished_at ?? 0}:${follows.filter((t) => t.status === 'done').length}`} kind="task" id={task.id} />
+              {task.branch && <FollowUp key={task.id} kind="task" id={task.id} follows={follows} onOpen={(id) => onOpen('task', id)} />}
+            </>
           )}
           <dl className="meta">
             <div><dt>Độ khó</dt><dd>{LEVEL_LABEL[task.level] ?? task.level}{task.level === 'auto' || (task.level_source === 'user' && (task.kind !== 'work' || task.job_id !== null)) ? '' : LEVEL_BY[task.level_source]}</dd></div>

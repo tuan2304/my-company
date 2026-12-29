@@ -16,14 +16,22 @@ Dùng Claude Code cho việc lớn, bạn phải ngồi canh từng phiên, tự
 
 - **Một ô để giao việc.** Không cần tiêu đề, tiêu chí hay chọn người. Giám đốc lo hết.
 - **Làm song song.** Mỗi nhân viên một nhánh git riêng, không đụng tới code bạn đang viết dở.
-- **Gửi ảnh để chỉ chỗ sửa.** Chụp màn hình, khoanh đỏ chỗ cần sửa rồi gửi kèm, từ máy tính hoặc điện thoại.
-- **Xem thử trước khi nhận, không ưng thì hoàn tác.** Mở trang với phần vừa làm mà dự án chưa thay đổi gì; nhận rồi vẫn trả lại như cũ được.
-- **Việc nhỏ thì làm nhanh.** Giao thẳng cho một nhân viên, bỏ qua bước lập kế hoạch và duyệt.
-- **Biết trước tốn bao nhiêu, và hẹn giờ chạy.** Ước tính hạn mức từ chính các việc bạn đã giao; để dành việc nặng cho ban đêm.
+- **Gửi ảnh và tài liệu.** Khoanh đỏ chỗ cần sửa trên ảnh chụp, hoặc gửi kèm file Word, Excel, PDF.
+- **Thấy ngay đã đổi gì.** Ảnh trước và sau của từng trang, và nút mở thử trang trước khi nhận. Nhận rồi không ưng thì hoàn tác.
+- **Chưa ưng thì nhắn sửa thêm.** Nhân viên làm tiếp ngay trên bản đó, không làm lại từ đầu.
+- **Nói một lần là nhớ.** Bạn bảo "đừng dùng màu tím", lần sau cả công ty tự tránh, ở mọi dự án.
+- **Giao và duyệt qua Telegram.** Nhắn việc, gửi ảnh, bấm duyệt mà không cần mở app.
+- **Việc nhỏ thì làm nhanh, chỉ muốn hỏi thì hỏi.** Giao thẳng cho một nhân viên, hoặc hỏi Giám đốc về dự án mà không ai sửa gì.
+- **Ghi chú của riêng bạn.** Tự lưu, nhân viên không đọc được, chọn một đoạn là giao thành việc.
+- **Đọc Gmail ngay trong app.** Chỉ đọc, đăng nhập bằng Google, cần thì giao một thư thành việc.
+- **Tự khám web mỗi tuần.** Tìm trang lỗi, link hỏng, ảnh nặng rồi ghi vào Ý tưởng để bạn chọn giao.
+- **Đưa web lên mạng bằng một nút.** Vercel, Cloudflare, Netlify hoặc lệnh riêng của bạn.
+- **Nhiều dự án cùng chạy.** Mở dự án khác thì dự án kia vẫn làm tiếp ở phía sau.
+- **Biết trước tốn bao nhiêu, và hẹn giờ chạy.** Ước tính hạn mức từ chính các việc bạn đã giao; để dành việc nặng cho ban đêm, và chừa sẵn một phần hạn mức cho bạn tự dùng.
 - **Gửi link để làm theo.** Dán link một trang web bạn thích, công ty tự mở xem rồi đưa cho cả team.
 - **Tự bấm thử như khách.** Nhân viên mở trang của dự án, bấm nút, nhập chữ, chụp ảnh ở cỡ máy tính và điện thoại.
 - **Đúng người đúng model.** Việc dễ dùng Haiku, bình thường dùng Sonnet, khó dùng Opus, tự chấm ở từng bước.
-- **Dùng gói AI bạn đang có, không cần khóa API.** Claude là chính; liên kết thêm Codex (ChatGPT) hoặc Antigravity (Google) thì hết hạn mức bên này tự chuyển sang bên kia. Gói nào cũng được, công ty dùng đúng phần gói đó cho phép.
+- **Dùng gói AI bạn đang có, không cần khóa API.** Claude, Codex (ChatGPT) hay Antigravity (Google), chỉ cần một là đủ; liên kết nhiều thì hết hạn mức bên này tự chuyển sang bên kia. Gói nào cũng được, công ty dùng đúng phần gói đó cho phép.
 
 ![Văn phòng đang làm việc](docs/images/van-phong-chay.gif)
 
@@ -67,13 +75,25 @@ Lần mở đầu tiên mất khoảng một phút để dựng giao diện. Sau
 
 Cài app Tailscale trên điện thoại và đăng nhập, rồi trên máy tính bấm đúp **`Cai-dien-thoai.cmd`** và làm theo cửa sổ hiện ra. Chỉ thiết bị trong tài khoản Tailscale của bạn vào được, và vẫn phải nhập PIN. Máy tính phải bật.
 
+### Nối Telegram
+
+Mở **Cài đặt**, mục **Telegram**, làm theo ba bước ở đó. Mã bot chỉ dán vào app trên máy tính, đừng gửi cho ai.
+
 ### Liên kết thêm ChatGPT (Codex)
 
 1. Mở cửa sổ lệnh, chạy `npm install -g @openai/codex`.
 2. Gõ `codex` và chọn đăng nhập bằng tài khoản ChatGPT.
 3. Trong My Company, mở **Liên kết AI**, bấm **Kiểm tra lại các AI trên máy này**, rồi **Liên kết** ở thẻ Codex.
 
-Codex làm việc của nhân viên; Giám đốc và Trưởng nhóm vẫn dùng Claude. Muốn Codex được dùng trước thì bấm **Ưu tiên cao hơn**.
+Codex làm được mọi vai, kể cả Giám đốc và Trưởng nhóm, nên hết hạn mức Claude thì cả công ty vẫn chạy. Muốn Codex được dùng trước thì bấm **Ưu tiên cao hơn**.
+
+### Liên kết thêm Antigravity (Google)
+
+1. Cài Antigravity CLI, mở cmd, gõ `agy` và đăng nhập bằng tài khoản Google.
+2. Gõ `agy update` nếu công ty báo bản đang có quá cũ (cần từ 1.5.27).
+3. Trong My Company, mở **Liên kết AI**, bấm **Kiểm tra lại các AI trên máy này**, rồi **Liên kết** ở thẻ Antigravity.
+
+Antigravity cũng làm được mọi vai. Công ty tự chọn model theo danh sách tài khoản của bạn đang có. Nếu một việc báo "Bộ chặn file của công ty không chạy được bên trong Antigravity", hãy mở cmd trong thư mục dự án, gõ `agy`, chọn tin cậy thư mục rồi giao lại.
 
 Có gì trục trặc, chạy `npm run doctor`: nó soát từng thứ và nói cách sửa.
 
@@ -103,11 +123,12 @@ Có sẵn 9 team: Ban giám đốc, Backend, Frontend, Chất lượng, DevOps, 
 
 ## An toàn
 
-- **Không tự đẩy code lên mạng.** Code chỉ vào dự án khi bạn bấm **Đưa vào dự án**, và chỉ lên GitHub khi chính bạn bấm push.
+- **Không tự đẩy code lên mạng.** Code chỉ vào dự án khi bạn bấm **Đưa vào dự án**, và chỉ lên GitHub hay lên web thật khi chính bạn bấm.
 - **Không đọc được bí mật.** Nhân viên không mở được `.env`, `.git` hay file ngoài thư mục làm việc.
 - **Chỉ chạy lệnh bạn cho phép**, khai trong hồ sơ dự án.
 - **Không tự do lên mạng.** Công ty chỉ mở những link do chính bạn dán.
-- **Chỉ máy bạn vào được.** Dùng từ điện thoại phải qua Tailscale và có PIN.
+- **Chỉ máy bạn vào được.** Dùng từ điện thoại phải qua Tailscale và có PIN. Telegram chỉ nghe đúng một người đã ghép mã.
+- **Tự sao lưu mỗi ngày** lịch sử công việc và cài đặt sang chỗ bạn chọn, giữ 7 bản.
 - **Skill phải được duyệt.** File skill bị sửa sau khi duyệt sẽ không được nạp.
 
 Cần biết trước: test và bản chạy thử của dự án là code thật chạy trên máy bạn, giống như khi bạn tự gõ `npm test` hay `npm run dev`.

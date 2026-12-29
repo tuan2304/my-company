@@ -48,6 +48,9 @@ export function testConfig(root, project, local, overrides = {}) {
     overrides: {
       port: 0,
       previewPort: 0,
+      backupDir: null,
+      telegramApi: null,
+      checkup: false,
       dataDir: path.join(root, 'data'),
       localDir: local,
       worktreesDir: path.join(root, 'worktrees'),

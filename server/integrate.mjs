@@ -23,6 +23,7 @@ export function subjectOf(store, kind, id) {
     if (task.kind !== 'work' || task.job_id || task.epic_id) {
       return { error: 'Việc con của một việc lớn được đưa vào dự án cùng việc lớn đó, không đưa riêng từng việc.' };
     }
+    if (task.follow_of) return { error: 'Phần sửa thêm đã nằm trong kết quả gốc: đưa vào dự án từ việc gốc.' };
     if (task.status !== 'done') return { error: 'Chỉ đưa được việc đã xong.' };
     return { title: task.title, branch: task.branch };
   }

@@ -111,6 +111,7 @@ export class PushService {
     this.vapid = { publicKey: keys.publicKey, privateKey: keys.privateKey };
     if (keys.created) devices.deleteAllPushSubscriptions();
     this.sentAt = [];
+    this.label = null; // tên dự án, chỉ đặt khi dự án đang chạy phía sau
     this.lastTestAt = 0;
     this.quotaPaused = false;
     this.pending = new Set();
@@ -164,7 +165,7 @@ export class PushService {
     const paused = state.pauseReason === 'quota' && state.pausedUntil > 0;
     const resumed = this.quotaPaused && !paused && !state.manualPause;
     if (paused !== this.quotaPaused) this.quotaPaused = paused;
-    if (resumed) this.#fire({ tag: 'quota:resumed', title: 'Hạn mức đã hồi', body: 'Công ty đang làm việc tiếp.' });
+    if (resumed && !this.label) this.#fire({ tag: 'quota:resumed', title: 'Hạn mức đã hồi', body: 'Công ty đang làm việc tiếp.' });
   }
 
   #messageFor(request) {
@@ -172,7 +173,7 @@ export class PushService {
       awaiting_plan: 'Cần bạn duyệt kế hoạch', awaiting_result: 'Cần bạn duyệt kết quả', attention: 'Cần bạn xem', failed: 'Việc bị lỗi, cần bạn chọn cách xử lý', asking: 'Nhân viên đang hỏi bạn',
       awaiting_choice: 'Hai bản đã xong, cần bạn chọn',
     }[request.status];
-    return { tag: `${request.kind}:${request.id}:${request.status}`, title: what, body: shorten(maskSecrets(String(request.title ?? '')), 120) };
+    return { tag: `${this.label ? `${this.label.slice(0, 20)}:` : ''}${request.kind}:${request.id}:${request.status}`, title: what, body: shorten(maskSecrets(`${this.label ? `${this.label}: ` : ''}${request.title ?? ''}`), 120) };
   }
 
   #fire(message) {

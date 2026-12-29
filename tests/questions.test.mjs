@@ -533,7 +533,7 @@ test('nhật ký: câu hỏi và trả lời hiện trong dòng thời gian củ
   try {
     const t = await submitWork(ctx);
     await waitFor(() => status(ctx, t.id) === 'done');
-    const res = await fetch(`${ctx.runner.apiUrl}/api/feed?limit=50`);
+    const res = await fetch(`${ctx.app.url}/api/feed?limit=50`);
     const { events } = await res.json();
     const kinds = events.map((e) => e.kind);
     assert.ok(kinds.includes('question') && kinds.includes('answer'));

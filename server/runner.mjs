@@ -13,6 +13,7 @@ import { buildLeadSystemPrompt, Jobs } from './jobs.mjs';
 import { looksLikeQuotaText, nextRetryAt, parseRateLimitEvent } from './quota.mjs';
 import { Previews } from './preview.mjs';
 import { ANSWER_MAX_TURNS, Questions } from './questions.mjs';
+import { landFollowUp } from './followup.mjs';
 import { imagesOf, imagesPrompt, IMAGES_DIR } from './owner-images.mjs';
 import { extractLinks, openReference, referencePrompt } from './reference.mjs';
 import { gateBypassed, resetGate, resolveRequiredSkills, SKILL_PREFIX } from './skill-gate.mjs';
@@ -136,8 +137,10 @@ export function buildSystemPrompt({ member, team, role, project, canAsk = false,
 }
 
 /** Lời nhắc hệ thống cho lượt trả lời câu hỏi: ngắn, chỉ đọc, không mang vai trò viết code của người trả lời. */
-export function buildAnswerSystemPrompt({ member, team, role, project }) {
-  const parts = [`Bạn là ${member.name}, ${role.title} của ${team.name}. Một đồng nghiệp cùng team hỏi bạn một câu về công việc họ đang làm.`];
+export function buildAnswerSystemPrompt({ member, team, role, project, owner = false }) {
+  const parts = [owner
+    ? `Bạn là ${member.name}, ${role.title} trong một công ty phần mềm. CHỦ công ty hỏi bạn về dự án.\nChủ không đọc code: trả lời bằng lời thường, vào thẳng câu trả lời, ngắn gọn (thường dưới 200 từ), không nhắc tên hàm; chỉ nêu tên file khi chủ hỏi ở đâu. Đọc code liên quan trước khi trả lời, không đoán; chưa chắc thì nói rõ là chưa chắc. Nếu điều chủ hỏi nên được sửa hoặc thêm, gợi ý một câu ở cuối, đừng tự làm.`
+    : `Bạn là ${member.name}, ${role.title} của ${team.name}. Một đồng nghiệp cùng team hỏi bạn một câu về công việc họ đang làm.`];
   if (member.strengths?.length) parts.push(`Thế mạnh của bạn: ${member.strengths.join(', ')}.`);
   if (project) {
     const lines = ['## Hồ sơ dự án'];
@@ -289,7 +292,7 @@ export class Runner extends EventEmitter {
     this.running = new Map();
     this.pausedUntil = 0;
     this.pauseReason = null;
-    this.manualPause = false;
+    this.manualPause = Boolean(cfg.startPaused);
     this.wakeTimer = null;
     this.stopped = false;
     this.agentRuns = new Map(); // mã thông báo của một lượt chạy → số việc (xác thực công cụ MCP)
@@ -376,6 +379,7 @@ export class Runner extends EventEmitter {
       engines: this.engines.map((e) => ({ id: e.id, label: e.label, blockedUntil: this.blockedUntil(e.id) })),
       rateLimit: this.store.getState('rate_limit'),
       techAuto: this.tech.auto,
+      cap: this.capNow(),
     };
   }
 
@@ -423,7 +427,7 @@ export class Runner extends EventEmitter {
    * Tạo một việc "làm" cho nhân viên: dùng cho việc lẻ do bạn giao và việc con do Trưởng nhóm giao.
    * `levelBy`: ai chọn độ khó khi không để "auto": "user" (bạn, không bao giờ tự nâng model) hay "lead" (Trưởng nhóm, đoán thấp thì được nâng).
    */
-  createWork({ found, title, prompt, acceptance = '', level = 'auto', levelBy = 'user', jobId = null, files = null, skillSet = null, images = null, runAt = null }) {
+  createWork({ found, title, prompt, acceptance = '', level = 'auto', levelBy = 'user', jobId = null, files = null, skillSet = null, images = null, runAt = null, followOf = null }) {
     const auto = level === 'auto';
     let task = this.store.createTask({
       title,
@@ -447,7 +451,7 @@ export class Runner extends EventEmitter {
         ? `Giao việc cho ${found.member.name} (${found.role.title}). Độ khó sẽ được hệ thống tự đánh giá.`
         : `Giao việc cho ${found.member.name} (${found.role.title}), độ khó ${LEVELS[level].label}: ${task.model}, suy luận ${task.effort}.`,
     );
-    if (images || runAt) task = this.store.updateTask(task.id, { images, resume_at: runAt });
+    if (images || runAt || followOf) task = this.store.updateTask(task.id, { images, resume_at: runAt, follow_of: followOf ? JSON.stringify(followOf) : null });
     if (runAt) this.log(task.id, 'system', `Chủ hẹn chạy lúc ${new Date(runAt).toLocaleString('vi-VN')}.`);
     this.emit('task', task);
     return task;
@@ -510,7 +514,7 @@ export class Runner extends EventEmitter {
   }
 
   /** Nhận một việc lẻ cho một nhân viên. Báo lỗi ngay nếu tên, dự án hoặc tải không hợp lệ. */
-  async submit({ title, prompt, acceptance = '', member, level = 'auto', levelBy = 'user', images = null, runAt = null }) {
+  async submit({ title, prompt, acceptance = '', member, level = 'auto', levelBy = 'user', images = null, runAt = null, followOf = null }) {
     if (level !== 'auto' && !Object.hasOwn(LEVELS, level)) {
       throw new UserError(`Độ khó "${level}" không hợp lệ. Chọn auto (tự đánh giá), easy, normal hoặc hard.`);
     }
@@ -535,7 +539,7 @@ export class Runner extends EventEmitter {
       throw new UserError(err.message, { cause: err });
     }
     this.checkCapacity(found);
-    const task = this.createWork({ found, title: cleanTitle, prompt: cleanPrompt, acceptance: String(acceptance), level, levelBy, images, runAt });
+    const task = this.createWork({ found, title: cleanTitle, prompt: cleanPrompt, acceptance: String(acceptance), level, levelBy, images, runAt, followOf });
     this.schedule();
     return task;
   }
@@ -555,6 +559,17 @@ export class Runner extends EventEmitter {
       if (err instanceof UserError || err.constructor?.name === 'JobError') return { isError: true, text: err.message };
       throw err;
     }
+  }
+
+  /** Bộ chặn file của công ty có thật sự chạy bên trong AI này không (kiểm một lần mỗi phiên). Không chạy thì tắt phiên. */
+  guardMissing(state) {
+    const unsafe = state.verified ? null : state.engine.verify?.(state.prepared);
+    state.verified = true;
+    if (!unsafe) return false;
+    state.unsafe = unsafe;
+    state.result = { type: 'result', subtype: 'guard_missing', is_error: true, result: `${unsafe}.`, usage: {}, total_cost_usd: 0 };
+    killTree(state.child);
+    return true;
   }
 
   /** Công cụ MCP của một loại lượt; view_page chỉ có khi dự án là trang web mở được và máy có trình duyệt. */
@@ -647,6 +662,34 @@ export class Runner extends EventEmitter {
     return until > now ? until : 0;
   }
 
+  /**
+   * Mức trần chủ đặt cho mỗi khung hạn mức (Cài đặt): chạm mức thì Claude thôi nhận việc MỚI tới khi khung hồi, như thể đã hết hạn mức.
+   * Việc đang làm vẫn làm nốt. Chủ nới hoặc bỏ mức trần thì gỡ ngay.
+   */
+  applyCap() {
+    const hit = this.cfg.settings?.capHit(this.store.getState('rate_limit')) ?? null;
+    const before = this.store.getState('cap_block', null);
+    if (hit) {
+      if (this.blockedUntil('claude') < hit.resetsAt) this.blockEngine('claude', hit.resetsAt);
+      this.store.setState('cap_block', hit);
+    } else if (before) {
+      if (this.engineBlocked.claude === before.resetsAt) {
+        this.blockEngine('claude', 0);
+        this.pausedUntil = 0;
+        this.store.setState('paused_until', 0);
+      }
+      this.store.setState('cap_block', null);
+    } else return this.emitState();
+    this.emitState();
+    return this.schedule();
+  }
+
+  /** Mức trần đang chặn (để giao diện nói rõ là do chủ đặt, không phải hết hạn mức). */
+  capNow() {
+    const cap = this.store.getState('cap_block', null);
+    return cap && cap.resetsAt > Date.now() ? cap : null;
+  }
+
   blockEngine(id, until) {
     this.engineBlocked[id] = until;
     const live = Object.fromEntries(Object.entries(this.engineBlocked).filter(([, t]) => t > Date.now()));
@@ -700,7 +743,7 @@ export class Runner extends EventEmitter {
       const priority = (t) => (t.kind === 'work' ? 1 : 0);
       const candidates = this.store.tasksByStatus('queued', 'paused_quota').sort((a, b) => priority(a) - priority(b) || a.id - b.id);
       for (const task of candidates) {
-        if (this.running.size >= this.cfg.maxConcurrent) break;
+        if (this.running.size + (this.cfg.elsewhere?.(this) ?? 0) >= this.cfg.maxConcurrent) break;
         // Lượt trả lời câu hỏi ngắn và chỉ đọc nên không phải chờ người được hỏi rảnh tay (nếu không, người hỏi sẽ chờ cả một việc dài).
         const answering = task.kind === 'answer';
         if (this.running.has(task.id) || (!answering && busy.has(task.member))) continue;
@@ -802,7 +845,7 @@ export class Runner extends EventEmitter {
     fs.mkdirSync(runDir, { recursive: true });
 
     if (task.kind === 'answer') return this.launchAnswer({ task, found, project, state, resume, runDir });
-    if (task.kind !== 'work' && task.kind !== 'mergefix') return this.launchLead({ task, found, project, state, resume, runDir });
+    if (task.kind !== 'work' && task.kind !== 'mergefix') return this.launchLead({ task, found, project, state, resume, runDir, from: switched ? previous : null });
     const mergeFix = task.kind === 'mergefix';
     // Kỹ thuật viên tiếp quản việc của team khác: phạm vi file, quy tắc vai trò, skill theo công nghệ lấy từ team/vai trò gốc.
     const takeover = mergeFix ? { merge: true } : this.takeoverOf(task, found);
@@ -823,6 +866,8 @@ export class Runner extends EventEmitter {
 
     if (!task.worktree) {
       const fixInfo = mergeFix ? JSON.parse(task.merge_fix ?? 'null') : null;
+      const follow = task.follow_of ? JSON.parse(task.follow_of) : null;
+      const followed = follow && (follow.kind === 'task' ? this.store.getTask(follow.id)?.branch : (follow.kind === 'job' ? this.store.getJob(follow.id) : this.store.getEpic(follow.id))?.merge_branch);
       const wt = await createWorktree({
         projectRoot: this.cfg.projectRoot,
         worktreesDir: this.cfg.worktreesDir,
@@ -830,7 +875,7 @@ export class Runner extends EventEmitter {
         taskId: task.id,
         links: project?.worktreeLinks,
         copies: project?.worktreeCopies,
-        baseCommit: fixInfo?.mergedCommit ?? (task.job_id ? this.store.getJob(task.job_id)?.base_commit ?? undefined : undefined),
+        baseCommit: fixInfo?.mergedCommit ?? (followed ? await git(this.cfg.projectRoot, ['rev-parse', '--verify', `refs/heads/${followed}`]) : undefined) ?? (task.job_id ? this.store.getJob(task.job_id)?.base_commit ?? undefined : undefined),
         startFrom: task.start_from || null,
       });
       task = this.update(task.id, { worktree: wt.dir, branch: wt.branch, base_commit: wt.baseCommit, start_from: null });
@@ -915,10 +960,11 @@ export class Runner extends EventEmitter {
     const systemFile = path.join(runDir, 'system.md');
     fs.writeFileSync(systemFile, buildSystemPrompt({ member, team, role, project, canAsk, skills: pack.loaded, skillMode: state.engine.skillMode, takeover, required, skillTexts }), 'utf8');
 
+    // Trước khi chọn model: có AI phải hỏi danh sách model của tài khoản rồi mới biết tên.
+    await state.engine.ready?.(this.cfg);
     const args = state.engine.taskArgs({
       task, role: runRole, project, systemFile, pluginDir: pack.dir, resume, settingsFile, mcpConfigFile, mcpTools: askTools, addDirs,
     });
-    await state.engine.ready?.(this.cfg);
     const feedback = task.review_feedback?.trim();
     let prompt;
     if (feedback && resume) {
@@ -986,7 +1032,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     const pictures = resume ? null : imagesOf(this.cfg.dataDir, this.ownerWords(task).source);
     if (pictures) {
       fs.cpSync(pictures.dir, path.join(ensureScratchDir(task.worktree), IMAGES_DIR), { recursive: true });
-      prompt = `${prompt}\n\n${imagesPrompt(pictures.files, path.join(SCRATCH_DIR, IMAGES_DIR))}`;
+      prompt = `${prompt}\n\n${imagesPrompt(pictures, path.join(SCRATCH_DIR, IMAGES_DIR))}`;
     }
 
     if (this.abortIfStopped(task.id, state)) return undefined;
@@ -1000,7 +1046,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     // Engine không có cờ dòng lệnh cho hook chặn file, skill, lời nhắc hệ thống... thì tự đặt chúng vào thư mục làm việc (prepare).
     const commands = role.tools.includes('Bash') ? project?.allowedCommands ?? [] : [];
     const prepared = state.engine.prepare?.({
-      cwd: task.worktree, runDir, readonly: false, guardMode, root: task.worktree, allow, links, prompt, commands, task, resume, mcp,
+      cwd: task.worktree, runDir, readonly: false, guardMode, root: task.worktree, allow, links, prompt, commands, task, resume, mcp, mcpTools: askTools,
       systemText: fs.readFileSync(systemFile, 'utf8'), skillsDir: pack.dir,
     });
     this.track(task, state, {
@@ -1067,14 +1113,14 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
   }
 
   /** Lượt làm việc của Trưởng nhóm: chỉ đọc, và chỉ có công cụ của công ty qua MCP (mục 4.1). */
-  async launchLead({ task, found, project, state, resume, runDir }) {
+  async launchLead({ task, found, project, state, resume, runDir, from = null }) {
     const { team, member, role } = found;
     const director = task.kind === 'dplan' || task.kind === 'dreview';
     const epic = director ? this.store.getEpic(task.epic_id) : null;
     const job = director ? null : this.store.getJob(task.job_id);
     if (director ? !epic : !job) return this.fail(task.id, 'Không tìm thấy việc lớn hoặc yêu cầu của lượt này.');
     if (!canLead(state.engine)) {
-      return this.fail(task.id, `Engine ${state.engine.id} chưa chạy được lượt của Trưởng nhóm hoặc Giám đốc (cần công cụ MCP của công ty). Dùng engine claude cho lượt này.`, 'engine_unsupported');
+      return this.fail(task.id, `Engine ${state.engine.id} chưa chạy được lượt của Trưởng nhóm hoặc Giám đốc (cần công cụ MCP của công ty). Liên kết thêm Claude hoặc ChatGPT cho lượt này.`, 'engine_unsupported');
     }
     if (!this.apiUrl) return this.fail(task.id, 'Máy chủ chưa sẵn sàng nhận công cụ của Trưởng nhóm (thiếu địa chỉ API).');
     const review = task.kind === 'review' || task.kind === 'dreview';
@@ -1102,6 +1148,15 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       if (!resume) prompt = this.epics.buildReviewPrompt(epic);
     }
 
+    // AI trước dừng giữa chừng vì hết hạn mức: những gì nó đã giao vẫn còn, AI mới phải làm tiếp chứ không giao lại từ đầu.
+    if (from) {
+      const made = task.kind === 'dplan' ? this.store.epicJobs(epic.id).map((j) => `việc lớn #${j.id} (${j.team}): ${j.title}`)
+        : task.kind === 'plan' ? this.store.jobTasks(job.id).filter((t) => t.kind === 'work').map((t) => `việc #${t.id} (${t.member}): ${t.title}`) : [];
+      const label = this.engines.find((e) => e.id === from)?.label ?? from;
+      prompt = `${prompt}\n\n## Bàn giao\nLượt này trước đó do ${label} làm, bị dừng giữa chừng vì hết hạn mức.${made.length ? ` Đã giao: ${made.join('; ')}. Đừng giao trùng, chỉ giao phần còn thiếu.` : ' Chưa giao được việc nào.'}`;
+      this.log(task.id, 'system', `Chuyển từ ${label} sang ${state.engine.label}.`);
+    }
+
     // Duyệt bài được tự chạy lệnh kiểm chứng của dự án (test, typecheck, allowed_commands); lập kế hoạch thì không cần.
     const checks = review ? reviewCommands(project) : [];
     let links = [];
@@ -1127,7 +1182,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     const pictures = resume ? null : imagesOf(this.cfg.dataDir, this.ownerWords(task).source);
     if (pictures) {
       reads.push(pictures.dir);
-      prompt = `${prompt}\n\n${imagesPrompt(pictures.files, pictures.dir, { planning: !review })}`;
+      prompt = `${prompt}\n\n${imagesPrompt(pictures, pictures.dir, { planning: !review })}`;
     }
 
     const mcpTools = this.toolsFor(task.kind).map((t) => t.name);
@@ -1161,6 +1216,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
 
     // Lượt đã được chủ cho chạy lại thì có thêm lượt và thời gian (giống việc của nhân viên).
     const stretch = stretchOf(task);
+    await state.engine.ready?.(this.cfg);
     const args = state.engine.leadArgs({
       model: task.model, effort: task.effort, maxTurns: Math.ceil((review ? role.review_max_turns : role.max_turns) * stretch),
       systemFile, mcpConfigFile, settingsFile, mcpTools, session: resume ? task.session_id : null,
@@ -1174,11 +1230,16 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     }
     if (this.abortIfStopped(task.id, state)) return undefined;
     this.log(task.id, 'system', resume ? 'Làm tiếp phiên trước (--resume).' : review ? 'Bắt đầu duyệt bài.' : 'Bắt đầu lập kế hoạch.');
+    const prepared = state.engine.prepare?.({
+      cwd, runDir, readonly: true, root: cwd, allow: [], links, checks, reads, mcpTools, prompt, task, resume, systemText: fs.readFileSync(systemFile, 'utf8'),
+      mcp: { command: process.execPath, args: [path.join(this.cfg.toolDir, 'server', 'mcp-bridge.mjs')], url: this.apiUrl, token },
+    });
     this.track(task, state, {
-      cwd,
-      args,
-      prompt,
-      env: { ...state.engine.env(), ...guardEnv({ root: cwd, allow: [], mode: 'readonly', links, reads }) },
+      cwd: prepared?.cwd ?? cwd,
+      args: [...args, ...(prepared?.args ?? [])],
+      prompt: prepared ? prepared.prompt ?? '' : prompt,
+      env: { ...state.engine.env(), ...guardEnv({ root: cwd, allow: [], mode: 'readonly', links, reads }), ...prepared?.env },
+      prepared,
       timeoutMinutes: Math.ceil(role.timeout_minutes * stretch),
     });
     return undefined;
@@ -1188,29 +1249,33 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
   async launchAnswer({ task, found, project, state, resume, runDir }) {
     const { team, member, role } = found;
     const asker = this.store.getTask(task.subject_id);
+    const owner = !asker;
+    const maxTurns = owner ? 30 : ANSWER_MAX_TURNS;
+    const pictures = owner && !resume ? imagesOf(this.cfg.dataDir, task) : null;
+    const reads = pictures ? [pictures.dir] : [];
     const cwd = asker?.worktree || this.cfg.projectRoot;
     const systemFile = path.join(runDir, 'system.md');
-    fs.writeFileSync(systemFile, buildAnswerSystemPrompt({ member, team, role, project }), 'utf8');
+    fs.writeFileSync(systemFile, buildAnswerSystemPrompt({ member, team, role, project, owner }), 'utf8');
     const settingsFile = path.join(runDir, 'settings.json');
     fs.writeFileSync(settingsFile, JSON.stringify(state.engine.guardSettings(path.join(this.cfg.toolDir, 'server', 'path-guard.mjs')), null, 2));
-    const args = state.engine.answerArgs({
-      model: task.model, effort: task.effort, maxTurns: ANSWER_MAX_TURNS, systemFile, settingsFile, session: resume ? task.session_id : null,
-    });
     await state.engine.ready?.(this.cfg);
+    const args = state.engine.answerArgs({
+      model: task.model, effort: task.effort, maxTurns, systemFile, settingsFile, session: resume ? task.session_id : null, addDirs: reads,
+    });
     if (this.abortIfStopped(task.id, state)) return undefined;
     this.log(task.id, 'system', resume ? 'Làm tiếp phiên trước (--resume).' : 'Bắt đầu trả lời câu hỏi.');
-    const prompt = resume ? 'Hãy tiếp tục và trả lời câu hỏi theo đúng yêu cầu ban đầu.' : task.prompt;
+    const prompt = resume ? 'Hãy tiếp tục và trả lời câu hỏi theo đúng yêu cầu ban đầu.' : pictures ? `${task.prompt}\n\n${imagesPrompt(pictures, pictures.dir)}` : task.prompt;
     const prepared = state.engine.prepare?.({
-      cwd, runDir, readonly: true, root: cwd, allow: [], prompt, systemText: fs.readFileSync(systemFile, 'utf8'), task, resume,
+      cwd, runDir, readonly: true, root: cwd, allow: [], reads, prompt, systemText: fs.readFileSync(systemFile, 'utf8'), task, resume,
     });
     this.track(task, state, {
       cwd: prepared?.cwd ?? cwd,
       args: [...args, ...(prepared?.args ?? [])],
       prompt: prepared ? prepared.prompt ?? '' : prompt,
-      env: { ...state.engine.env(), ...guardEnv({ root: cwd, allow: [], mode: 'readonly' }), ...prepared?.env },
+      env: { ...state.engine.env(), ...guardEnv({ root: cwd, allow: [], mode: 'readonly', reads }), ...prepared?.env },
       prepared,
-      timeoutMinutes: this.cfg.answerTimeoutMinutes ?? 5,
-      maxTurns: state.engine.capabilities.maxTurns ? null : ANSWER_MAX_TURNS,
+      timeoutMinutes: owner ? 10 : this.cfg.answerTimeoutMinutes ?? 5,
+      maxTurns: state.engine.capabilities.maxTurns ? null : maxTurns,
     });
     return undefined;
   }
@@ -1342,20 +1407,15 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
         }
         break;
       case 'assistant': {
-        const unsafe = state.verified ? null : state.engine.verify?.(state.prepared);
-        state.verified = true;
-        if (unsafe) {
-          state.unsafe = unsafe;
-          state.result = { type: 'result', subtype: 'guard_missing', is_error: true, result: `${unsafe}.`, usage: {}, total_cost_usd: 0 };
-          killTree(state.child);
-          break;
-        }
+        if (state.engine.verifyOn !== 'result' && this.guardMissing(state)) break;
         const task = this.store.getTask(taskId);
         this.update(taskId, { turns: (task?.turns ?? 0) + 1 });
         this.enforceTurnLimit(state);
         for (const block of msg.message?.content ?? []) {
           if (block.type === 'text' && block.text?.trim()) this.log(taskId, 'say', shorten(block.text, 600));
           else if (block.type === 'tool_use') {
+            // Công cụ của công ty không đi qua bộ chặn file, nên không dùng để kiểm xem bộ chặn có chạy không.
+            if (!String(block.name).startsWith('mcp__')) (state.guarded ??= new Set()).add(block.id);
             this.log(taskId, 'tool', toolSummary(block));
             // File nhân viên tự ghi bằng công cụ: không bao giờ bị bộ lọc phạm vi bỏ âm thầm lúc commit (xem commitScope).
             const target = block.input?.file_path ?? block.input?.notebook_path;
@@ -1367,6 +1427,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       case 'user':
         for (const block of msg.message?.content ?? []) {
           if (block.type === 'tool_result') {
+            if (state.engine.verifyOn === 'result' && state.guarded?.has(block.tool_use_id) && this.guardMissing(state)) break;
             const text = shorten(textOfToolResult(block.content), 200);
             this.log(taskId, block.is_error ? 'tool_error' : 'tool_result', text || '(trống)');
           }
@@ -1377,6 +1438,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
         if (info) {
           this.store.setState('rate_limit', { ...info, seenAt: Date.now() });
           this.store.recordQuotaSample(info);
+          this.applyCap();
           if (info.blocked) {
             state.quota = info;
             this.log(taskId, 'quota', `Bị chặn bởi giới hạn (${info.status}).`, line);
@@ -1537,18 +1599,22 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       }
       // Việc con của một việc lớn không "xong" ngay: phải nộp bài và chờ Trưởng nhóm duyệt.
       const submitted = Boolean(task.job_id);
+      // Việc sửa thêm: đẩy vào kết quả gốc trước rồi mới báo xong, để giao diện đọc lại là thấy bản mới.
+      const problem = task.follow_of ? await landFollowUp(this, task) : null;
       this.update(taskId, {
         ...totals,
-        status: submitted ? 'submitted' : 'done',
+        status: problem ? 'failed' : submitted ? 'submitted' : 'done',
+        failure_code: problem ? 'error_result' : null,
         result: maskSecrets(String(res.result ?? '')),
         changed_files: JSON.stringify(changedFiles),
         turns: res.num_turns ?? task.turns,
-        error: null,
+        error: problem,
         partial: 0,
         finished_at: now,
       });
       this.log(taskId, 'done', submitted ? `Đã nộp bài (${changedFiles.length} file thay đổi), chờ Trưởng nhóm duyệt.` : `Xong. ${changedFiles.length} file thay đổi.`);
       if (submitted) await this.checkScopeDrift(taskId);
+      if (task.follow_of) this.log(taskId, problem ? 'error' : 'job', problem ?? 'Đã sửa thêm xong. Bản mới nằm trong kết quả gốc, mời bạn xem lại.');
     } else if (this.escalationFor(task, res)) {
       // Việc hết số lượt mà chưa xong: có thể đánh giá độ khó đã quá thấp, nâng một bậc và làm tiếp.
       const next = this.escalationFor(task, res);

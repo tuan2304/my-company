@@ -131,6 +131,7 @@ export function loadConfig({ projectRoot, projectId, overrides = {} } = {}) {
     remotePort: intFromEnv('COMPANY_REMOTE_PORT', 4311),
     // Bản xem thử cho điện thoại, ở cổng HTTPS riêng (xem owner-preview.mjs).
     previewPort: intFromEnv('COMPANY_PREVIEW_PORT', 4312),
+    telegramApi: process.env.COMPANY_TELEGRAM_API || 'https://api.telegram.org',
     // Thêm dịch vụ nhận thông báo đẩy ngoài danh sách có sẵn (tên máy, phân cách bằng dấu phẩy). Thường không cần.
     pushHosts: (process.env.COMPANY_PUSH_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
     teamsDir: path.join(TOOL_DIR, 'teams'),

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { decideAgy, collectPaths } from '../server/agy-guard.mjs';
@@ -7,9 +8,10 @@ import { runDoctor } from '../server/doctor.mjs';
 import { ensureDirs } from '../server/config.mjs';
 import { openDb } from '../server/db.mjs';
 import {
-  AGENTS_BEGIN, AGENTS_END, agyEngine, buildAllowRules, detectAgyQuota, parseAgyLine, parseModelList, prepareAgyRun, resolveModel, stripAgentsBlock,
+  AGENTS_BEGIN, AGENTS_END, agyEngine, buildAllowRules, detectAgyQuota, olderThan, parseAgyLine, parseModelList, prepareAgyRun, resolveModel, stripAgentsBlock,
 } from '../server/engines/agy.mjs';
-import { getEngine } from '../server/engines/index.mjs';
+import { detectEngines, getEngine } from '../server/engines/index.mjs';
+import { startServer } from '../server/index.mjs';
 import { loadProject } from '../server/project.mjs';
 import { deniedNote, Runner } from '../server/runner.mjs';
 import { findMember, loadTeams } from '../server/teams.mjs';
@@ -135,9 +137,14 @@ test('parseAgyLine: dòng không phải JSON hoặc không phải object trả n
 // ---- Model, tham số, luật lệnh ----
 
 test('resolveModel: bậc công ty thành model agy theo danh sách đang có; id cụ thể giữ nguyên; không có thì để agy tự chọn', () => {
-  assert.equal(resolveModel('haiku', null), 'gemini-3.8-flash-low');
-  assert.equal(resolveModel('sonnet', null), 'gemini-3.8-flash-high');
-  assert.equal(resolveModel('opus', null), 'claude-opus-4-6-thinking');
+  // Danh sách trong tài liệu của agy 1.6.5: gói trả phí, rồi gói miễn phí.
+  const paid = ['gemini-4-neon-low', 'gemini-4-neon-medium', 'gemini-4-neon-high', 'gemini-4-carbon-high', 'gemini-helium-low', 'gemini-helium-high', 'gemini-4-hydrogen-low', 'gemini-4-hydrogen-high', 'claude-opus-5-5-low', 'claude-opus-5-5-high', 'claude-sonnet-5-5-high'];
+  assert.deepEqual(['haiku', 'sonnet', 'opus'].map((t) => resolveModel(t, paid)), ['gemini-4-hydrogen-low', 'gemini-helium-high', 'claude-opus-5-5-high']);
+  const free = ['gemini-helium-low', 'gemini-helium-high', 'gemini-helium-xhigh', 'gemini-4-hydrogen-low', 'gemini-4-hydrogen-high'];
+  assert.deepEqual(['haiku', 'sonnet', 'opus'].map((t) => resolveModel(t, free)), ['gemini-4-hydrogen-low', 'gemini-helium-high', 'gemini-helium-xhigh']);
+  assert.equal(resolveModel('sonnet', null), undefined, 'chưa biết danh sách thì không đoán tên: tên sai là lượt chết ngay');
+  // Bản cũ còn tên cũ.
+  assert.equal(resolveModel('haiku', ['gemini-3.8-flash-high', 'gemini-3.8-flash-low']), 'gemini-3.8-flash-low');
   assert.equal(resolveModel('opus', ['gemini-3.8-flash-high', 'claude-sonnet-4-6']), 'claude-sonnet-4-6', 'opus không có thì lùi xuống phương án kế');
   assert.equal(resolveModel('sonnet', ['gpt-oss-120b-medium']), undefined, 'không model nào hợp thì không ép --model');
   assert.equal(resolveModel('gemini-3.8-flash-medium', ['x']), 'gemini-3.8-flash-medium');
@@ -156,6 +163,7 @@ test('parseModelList đọc đầu ra `agy models` và bỏ dòng "Fetching..."'
 test('taskArgs agy: model, KHÔNG --effort, accept-edits, luật lệnh, --conversation khi làm tiếp, không -p và không cờ của Claude', () => {
   const role = { model: 'opus', effort: 'high', tools: ['Read', 'Bash'], max_turns: 30 };
   const project = { allowedCommands: ['npm test', 'git status'] };
+  agyEngine.models = [{ id: 'claude-opus-4-6-thinking' }, { id: 'gemini-3.8-flash-low' }];
   const args = agyEngine.taskArgs({ task: { session_id: 'conv-9' }, role, project, resume: true });
   const flag = (n) => args[args.indexOf(n) + 1];
   assert.equal(flag('--output-format'), 'stream-json');
@@ -173,8 +181,12 @@ test('taskArgs agy: model, KHÔNG --effort, accept-edits, luật lệnh, --conve
   assert.ok(!flash.includes('--effort'), 'agy từ chối --effort đi cùng model đã có mức trong tên');
   assert.ok(!flash.includes('--conversation'));
   // Không biết danh sách model (không --model) cũng không truyền --effort: model mặc định có thể cũng từ chối.
-  const unknown = agyEngine.taskArgs({ task: {}, role: { ...role, model: 'claude-sonnet-4-6' }, project, resume: false });
-  assert.ok(!unknown.includes('--effort'));
+  agyEngine.models = null;
+  const unknown = agyEngine.taskArgs({ task: {}, role, project, resume: false });
+  assert.ok(!unknown.includes('--effort') && !unknown.includes('--model'));
+  // Nhân viên có công cụ hỏi: thêm đúng một luật cho máy chủ của công ty.
+  const asking = agyEngine.taskArgs({ task: {}, role: { ...role, tools: ['Read'] }, project, resume: false, mcpTools: ['ask_lead'] });
+  assert.deepEqual(JSON.parse(asking[asking.indexOf('--settings') + 1]), { permissions: { allow: ['mcp(company/*)'] } });
 });
 
 test('buildAllowRules: chỉ khi vai trò có Bash, chỉ đúng các lệnh đã khai (khớp nguyên văn, không có "*")', () => {
@@ -183,13 +195,17 @@ test('buildAllowRules: chỉ khi vai trò có Bash, chỉ đúng các lệnh đ�
   assert.deepEqual(buildAllowRules({ tools: ['Bash'] }, null), []);
 });
 
-test('answerArgs agy: không luật lệnh nào; leadArgs từ chối rõ ràng', () => {
+test('answerArgs agy: không luật lệnh nào; leadArgs: chỉ công cụ của công ty và lệnh kiểm chứng, không tự ghi', () => {
   const args = agyEngine.answerArgs({ model: 'sonnet', effort: 'medium', session: 'conv-1' });
-  assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { permissions: { allow: [] } });
+  assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { agentMode: 'default', permissions: { allow: [] } });
   assert.equal(args[args.indexOf('--conversation') + 1], 'conv-1');
   assert.ok(!args.includes('--effort'));
   assert.ok(!args.includes('--mode'), 'lượt trả lời chỉ đọc: không bật accept-edits');
-  assert.throws(() => agyEngine.leadArgs(), /chưa chạy được lượt của Trưởng nhóm/);
+  const lead = agyEngine.leadArgs({ model: 'opus', extraBash: ['npm test'], addDirs: ['/anh'], session: 'conv-2' });
+  assert.deepEqual(JSON.parse(lead[lead.indexOf('--settings') + 1]), { agentMode: 'default', permissions: { allow: ['mcp(company/*)', 'command(npm test)'] } });
+  assert.equal(lead[lead.indexOf('--add-dir') + 1], '/anh');
+  assert.equal(lead[lead.indexOf('--conversation') + 1], 'conv-2');
+  assert.ok(!lead.includes('--mode'));
 });
 
 test('agy.env gỡ khóa API của Google và của Claude khỏi môi trường con', () => {
@@ -232,9 +248,14 @@ test('prepareAgyRun (worker): đặt hook, guard + config, skill và AGENTS.md v
     assert.deepEqual(run.args, ['-p', 'Làm việc X']);
 
     const hooks = JSON.parse(fs.readFileSync(path.join(wt, '.agents', 'hooks.json'), 'utf8'));
-    assert.equal(hooks.hooks.PreToolUse[0].hooks[0].command, 'node company-guard/agy-guard.mjs', 'không dấu ngoặc kép (agy làm hỏng chúng trên Windows)');
+    assert.equal(hooks['my-company'].PreInvocation[0].command, 'node company-guard/agy-guard.mjs');
+    assert.equal(hooks['my-company'].PreToolUse[0].hooks[0].command, 'node company-guard/agy-guard.mjs', 'không dấu ngoặc kép (agy làm hỏng chúng trên Windows)');
     const config = JSON.parse(fs.readFileSync(path.join(wt, '.agents', 'company-guard', 'config.json'), 'utf8'));
-    assert.deepEqual(config, { root: wt, allow: ['src'], links: ['node_modules'], mode: 'worker' });
+    const { files, mark, ...rules } = config;
+    assert.deepEqual(rules, { root: wt, allow: ['src'], links: ['node_modules'], mode: 'worker', mcp: false, checks: [], reads: [] });
+    assert.ok(files.every((f) => f.startsWith(wt)));
+    assert.equal(mark, run.mark);
+    assert.ok(!fs.existsSync(path.join(wt, '.agents', 'mcp_config.json')));
     assert.ok(fs.existsSync(path.join(wt, '.agents', 'company-guard', 'agy-guard.mjs')));
     assert.ok(fs.existsSync(path.join(wt, '.agents', 'company-guard', 'path-guard.mjs')));
     assert.ok(fs.existsSync(path.join(wt, '.agents', 'skills', 'ponytail', 'SKILL.md')));
@@ -259,7 +280,8 @@ test('prepareAgyRun: AGENTS.md có sẵn của dự án được giữ, làm l�
     fs.mkdirSync(path.join(wt, '.agents'), { recursive: true });
     fs.writeFileSync(path.join(wt, 'AGENTS.md'), '# Quy ước của dự án\nDùng tab.\n');
     const own = { matcher: 'run_command', hooks: [{ type: 'command', command: 'node mine.mjs' }] };
-    fs.writeFileSync(path.join(wt, '.agents', 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [own] }, extra: 1 }));
+    const old = { matcher: '.*', hooks: [{ type: 'command', command: 'node company-guard/agy-guard.mjs' }] };
+    fs.writeFileSync(path.join(wt, '.agents', 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [own, old] }, 'du-an': { Stop: [] } }));
     const params = { cwd: wt, runDir: path.join(root, 'run'), readonly: false, root: wt, systemText: 'Lần một', prompt: 'p' };
     prepareAgyRun(params);
     prepareAgyRun({ ...params, systemText: 'Lần hai' });
@@ -269,9 +291,9 @@ test('prepareAgyRun: AGENTS.md có sẵn của dự án được giữ, làm l�
     assert.doesNotMatch(agents, /Lần một/);
     assert.match(agents, /# Quy ước của dự án\nDùng tab\./);
     const hooks = JSON.parse(fs.readFileSync(path.join(wt, '.agents', 'hooks.json'), 'utf8'));
-    assert.equal(hooks.extra, 1);
-    assert.equal(hooks.hooks.PreToolUse.length, 2, 'hook của dự án + một hook của công ty (không nhân đôi)');
-    assert.deepEqual(hooks.hooks.PreToolUse[0], own);
+    assert.deepEqual(hooks['du-an'], { Stop: [] });
+    assert.deepEqual(hooks.hooks.PreToolUse, [own], 'giữ hook của dự án, bỏ hook kiểu cũ của công ty');
+    assert.equal(hooks['my-company'].PreToolUse.length, 1, 'không nhân đôi');
     assert.equal(stripAgentsBlock(agents).trim(), '# Quy ước của dự án\nDùng tab.');
     assert.ok(agents.includes(AGENTS_END));
   } finally {
@@ -357,7 +379,7 @@ test('decideAgy: không cho sửa .agents hay AGENTS.md; trình duyệt, subagen
     assert.match(verdict.reason, /\.agents|AGENTS/);
   }
   assert.equal(decideAgy({ toolName: 'read_file', args: { Path: path.join(WT, 'AGENTS.md') }, config: cfg() }).allowed, true, 'đọc thì được');
-  for (const name of ['browser_subagent', 'open_browser_url', 'invoke_subagent', 'call_mcp_tool', 'search_web', 'read_url_content', 'manage_task', 'schedule', 'generate_image']) {
+  for (const name of ['browser_subagent', 'open_browser_url', 'invoke_subagent', 'call_mcp_tool', 'mcp_company_ask_lead', 'mcp_github_push', 'search_web', 'read_url_content', 'manage_task', 'schedule', 'generate_image']) {
     assert.equal(decideAgy({ toolName: name, args: {}, config: cfg() }).allowed, false, name);
   }
   assert.equal(decideAgy({ toolName: '', args: {}, config: cfg() }).allowed, false);
@@ -375,6 +397,38 @@ test('decideAgy: edit_file { Path, Target, Replacement } của agy mới — Tar
   // Chỉ đúng khóa "Target" là nội dung: TargetFile, TargetPath... vẫn là đường dẫn.
   assert.equal(decideAgy({ toolName: 'edit_file', args: { TargetFile: path.resolve(WT, '..', 'x.ts'), Target: 'a' }, config: c }).allowed, false);
   assert.equal(decideAgy({ toolName: 'move_file', args: { TargetPath: path.resolve(WT, '..', 'x.ts') }, config: c }).allowed, false);
+});
+
+test('decideAgy: công cụ của công ty chỉ khi lượt được cấp; lệnh kiểm chứng của Trưởng nhóm phải đúng nguyên văn và đúng thư mục', () => {
+  const c = cfg({ mode: 'readonly', mcp: true, checks: ['npm test'], reads: ['/anh-cua-chu'], files: ['/luot/.agents/task-prompt.md'] });
+  const ok = (name, args) => assert.equal(decideAgy({ toolName: name, args, config: c }).allowed, true, `${name} ${JSON.stringify(args)}`);
+  const no = (name, args) => assert.equal(decideAgy({ toolName: name, args, config: c }).allowed, false, `${name} ${JSON.stringify(args)}`);
+  ok('mcp_company_assign_to_member', { files: ['src'], description: 'x' });
+  ok('call_mcp_tool', { ServerName: 'company', ToolName: 'assign_to_member', Arguments: {} });
+  no('call_mcp_tool', { ServerName: 'github', ToolName: 'push' });
+  no('mcp_github_push', {});
+  ok('run_command', { CommandLine: 'npm test', Cwd: WT });
+  no('run_command', { CommandLine: 'npm test' });
+  no('run_command', { CommandLine: 'npm test && del x', Cwd: WT });
+  no('run_command', { CommandLine: 'npm publish', Cwd: WT });
+  ok('view_file', { AbsolutePath: '/anh-cua-chu/1.png' });
+  ok('view_file', { AbsolutePath: '/luot/.agents/task-prompt.md' });
+  no('write_to_file', { TargetFile: '/luot/.agents/task-prompt.md' });
+  no('view_file', { AbsolutePath: '/luot/.agents/mcp_config.json' });
+  ok('view_file', { AbsolutePath: '/nha/.gemini/antigravity-cli/mcp/company/ask_lead.json' });
+  no('view_file', { AbsolutePath: '/nha/.gemini/antigravity-cli/mcp/company/../../settings.json' });
+  no('edit_file', { Edits: [{ Path: '/etc/passwd', Target: 'a' }] });
+});
+
+test('agy: so phiên bản; công cụ của công ty đổi về tên chung', () => {
+  assert.equal(olderThan('1.5.3', '1.5.27'), true);
+  assert.equal(olderThan('agy 1.6.0', '1.5.27'), false);
+  assert.equal(olderThan('không rõ', '1.5.27'), false);
+  const names = [
+    ['mcp_company_ask_lead', { question: 'a' }],
+    ['call_mcp_tool', { ServerName: 'company', ToolName: 'ask_lead', Arguments: { question: 'a' } }],
+  ].map(([tool_name, parameters]) => parseAgyLine(step({ step_index: 1, state: 'ACTIVE', step_type: 'tool', tool_name, tool_info: { parameters } }), {})[0].message.content[0]);
+  for (const block of names) assert.deepEqual([block.name, block.input], ['mcp__company__ask_lead', { question: 'a' }]);
 });
 
 test('collectPaths: lấy tham số kiểu đường dẫn (cả mảng), bỏ tham số nội dung', () => {
@@ -432,10 +486,11 @@ test('Runner + agy: việc thành công có nhánh, commit CHỈ file của nhâ
     assert.equal(call.hasGeminiKey, false);
     assert.equal(call.hasApiKey, false);
     const flag = (n) => call.args[call.args.indexOf(n) + 1];
-    assert.equal(flag('--model'), 'gemini-3.8-flash-high', 'bậc sonnet của vai trò thành model Gemini');
+    assert.equal(flag('--model'), 'gemini-helium-high', 'bậc sonnet của vai trò thành model Gemini');
     assert.ok(!call.args.includes('--effort'), 'model Gemini đã có mức trong tên nên không truyền --effort');
     assert.ok(call.hooks.includes('company-guard/agy-guard.mjs'));
-    assert.deepEqual(JSON.parse(call.guardConfig), { root: task.worktree, allow: ['src'], links: [], mode: 'worker' });
+    const guard = JSON.parse(call.guardConfig);
+    assert.deepEqual([guard.root, guard.allow, guard.links, guard.mode], [task.worktree, ['src'], [], 'worker']);
     assert.ok(call.skills.includes('ponytail'), `skill đã duyệt phải được chép vào .agents/skills (được ${call.skills})`);
     assert.match(call.agentsMd, /Bạn là An/);
     assert.match(call.agentsMd, /## Skill của bạn/);
@@ -581,16 +636,69 @@ test('Runner + agy: không có --max-turns nên runner tự đếm lượt và d
   }
 });
 
-test('Runner + agy: lượt Trưởng nhóm cần MCP nên thất bại rõ ràng với mã engine_unsupported, không chạy agy', async () => {
-  const ctx = await setup();
+test('Runner + agy: Trưởng nhóm dùng Antigravity lập kế hoạch, nhân viên làm, rồi duyệt bài; không sửa được dự án, không đọc được mã', async () => {
+  const ctx = await setup({}, { FAKE_AGY_PLAN: JSON.stringify([{ member: 'An', title: 'Tạo hello', description: 'Tạo src/hello.txt', acceptance: 'có file', files: ['src'] }]) });
+  const server = await new Promise((resolve) => {
+    // Cầu nối thật của công ty gọi hai đường này.
+    const s = http.createServer(async (req, res) => {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const token = String(req.headers.authorization).replace('Bearer ', '');
+      const { name, arguments: args } = body ? JSON.parse(body) : {};
+      const reply = req.url.endsWith('/tools') ? { tools: ctx.runner.toolsFor(ctx.store.getTask(ctx.runner.agentRuns.get(token)).kind) } : await ctx.runner.callAgentTool(token, name, args);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(reply));
+    }).listen(0, '127.0.0.1', () => resolve(s));
+  });
+  ctx.runner.apiUrl = `http://127.0.0.1:${server.address().port}`;
   try {
     const created = await ctx.runner.jobs.create({ team: 'backend', title: 'Làm tính năng X', prompt: 'Chia việc giúp tôi' });
-    const plan = await waitFor(() => ctx.store.jobTasks(created.id).find((t) => t.kind === 'plan' && t.status === 'failed'), { label: 'lượt lập kế hoạch lỗi' });
-    assert.equal(plan.failure_code, 'engine_unsupported');
-    assert.match(plan.error, /Engine agy chưa chạy được lượt của Trưởng nhóm/);
-    assert.equal(ctx.calls().length, 0, 'không gọi agy');
+    await waitFor(() => ['done', 'needs_owner', 'failed'].includes(ctx.store.getJob(created.id).status), { label: 'việc lớn xong', timeout: 60_000 });
+    const job2 = ctx.store.getJob(created.id);
+    assert.equal(job2.status, 'done', job2.error);
+    const kinds = ctx.store.jobTasks(created.id).map((t) => [t.kind, t.engine, t.status]);
+    assert.deepEqual(kinds.map((k) => k[0]).sort(), ['plan', 'review', 'work']);
+    assert.ok(kinds.every((k) => k[1] === 'agy'), JSON.stringify(kinds));
+    assert.ok(!fs.existsSync(path.join(ctx.project, 'lead.txt')), 'Trưởng nhóm không ghi được vào dự án thật');
+    const plan = ctx.store.jobTasks(created.id).find((t) => t.kind === 'plan');
+    const events = ctx.store.listEvents(plan.id);
+    assert.ok(events.some((e) => e.kind === 'tool' && /mcp__company__assign_to_member/.test(e.summary)), events.map((e) => e.summary).join('\n'));
+    assert.ok(events.some((e) => e.kind === 'tool_error' && /cấu hình của công ty/.test(e.summary)), 'không mở được file chứa mã của lượt');
+    const call = ctx.calls().find((c) => c.mcpConfig);
+    assert.equal(JSON.parse(call.mcpConfig).mcpServers.company.tools.assign_to_member.eager, true);
+    assert.match(call.agentsMd, /mcp_company_/);
+  } finally {
+    server.close();
+    delete process.env.FAKE_AGY_PLAN;
+    await ctx.cleanup();
+  }
+});
+
+test('Runner + agy: bộ chặn file không chạy bên trong agy thì tắt phiên, không nhận bài', async () => {
+  const ctx = await setup({}, { FAKE_AGY_SCENARIO: 'nohook' });
+  try {
+    const { id } = await ctx.runner.submit(job);
+    const task = await waitFor(() => ctx.store.getTask(id).status === 'failed' && ctx.store.getTask(id), { label: 'việc lỗi' });
+    assert.match(task.error, /Bộ chặn file của công ty không chạy được/);
   } finally {
     await ctx.cleanup();
+  }
+});
+
+test('agy bản quá cũ: nói rõ phải cập nhật, không coi là dùng được', async () => {
+  process.env.FAKE_AGY_VERSION = '1.5.3';
+  const root = tmpDir();
+  try {
+    const { project, local } = makeProject(root);
+    const c = testConfig(root, project, local, { engine: 'agy', agyBin: process.execPath, agyArgsPrefix: [FAKE_AGY] });
+    const [engine] = (await detectEngines(c)).filter((e) => e.id === 'agy');
+    assert.equal(engine.installed, false);
+    assert.match(engine.detail, /1\.5\.3 quá cũ.*agy update/);
+    const check = (await runDoctor(c)).find((x) => x.id === 'agy');
+    assert.equal(check.level, 'fail');
+  } finally {
+    delete process.env.FAKE_AGY_VERSION;
+    removeDir(root);
   }
 });
 
@@ -619,10 +727,10 @@ test('getEngine("agy") và doctor: đọc phiên bản và danh sách model th�
     assert.equal(checks.find((x) => x.id === 'agy')?.level, 'ok');
     const models = checks.find((x) => x.id === 'agy-models');
     assert.equal(models?.level, 'ok');
-    assert.match(models.title, /3 model: gemini-3\.8-flash-high, gemini-3\.8-flash-low, claude-opus-4-6-thinking/);
-    assert.deepEqual(agyEngine.models.map((m) => m.id), ['gemini-3.8-flash-high', 'gemini-3.8-flash-low', 'claude-opus-4-6-thinking']);
+    assert.match(models.title, /3 model: gemini-helium-high, gemini-4-hydrogen-low, claude-opus-5-5-high/);
+    assert.deepEqual(agyEngine.models.map((m) => m.id), ['gemini-helium-high', 'gemini-4-hydrogen-low', 'claude-opus-5-5-high']);
     // Sau khi biết danh sách thật, bậc model được chọn từ danh sách đó.
-    assert.equal(resolveModel('opus', agyEngine.models.map((m) => m.id)), 'claude-opus-4-6-thinking');
+    assert.equal(resolveModel('opus', agyEngine.models.map((m) => m.id)), 'claude-opus-5-5-high');
     assert.ok(!checks.some((x) => x.id === 'claude'), 'không kiểm tra Claude khi engine là agy');
   } finally {
     agyEngine.models = null;
@@ -639,6 +747,34 @@ test('doctor với agy chưa cài: báo lỗi hướng dẫn, không ném lỗi'
     assert.equal(agy.level, 'fail');
     assert.match(agy.detail, /Antigravity/);
   } finally {
+    removeDir(root);
+  }
+});
+
+test('chỉ có Antigravity: Giám đốc lập kế hoạch, Trưởng nhóm chia việc, nhân viên hỏi rồi làm, duyệt bài, kết thúc yêu cầu', async () => {
+  const root = tmpDir();
+  const { project, local } = makeProject(root);
+  const log = path.join(root, 'agy.log');
+  const env = {
+    FAKE_AGY_LOG: log, FAKE_AGY_SCENARIO: 'ask',
+    FAKE_AGY_DPLAN: JSON.stringify([{ team: 'backend', title: 'Làm hello', description: 'Tạo src/hello.txt', acceptance: 'có file' }]),
+    FAKE_AGY_PLAN: JSON.stringify([{ member: 'An', title: 'Tạo hello', description: 'Tạo src/hello.txt', acceptance: 'có file', files: ['src'] }]),
+  };
+  Object.assign(process.env, env);
+  const app = await startServer({ cfg: testConfig(root, project, local, { engines: ['agy'], agyBin: process.execPath, agyArgsPrefix: [FAKE_AGY] }), withUi: false, log: () => {} });
+  try {
+    const epic = await app.runner.epics.create({ title: 'Trang chào', prompt: 'Làm trang chào' });
+    const reach = (status) => waitFor(() => [status, 'failed', 'attention'].includes(app.store.getEpic(epic.id).status) && app.store.getEpic(epic.id), { label: status, timeout: 60_000 });
+    await reach('awaiting_plan');
+    await app.runner.epics.approvePlan(epic.id);
+    const ended = await reach('awaiting_result');
+    const tasks = app.store.listTasks(50).map((t) => [t.kind, t.engine, t.status, t.error]);
+    assert.equal(ended.status, 'awaiting_result', `${ended.error} ${JSON.stringify(tasks)}`);
+    assert.ok(tasks.every((t) => t[1] === 'agy'), JSON.stringify(tasks));
+    for (const kind of ['dplan', 'plan', 'work', 'answer', 'review', 'dreview']) assert.ok(tasks.some((t) => t[0] === kind && t[2] === 'done'), `${kind}: ${JSON.stringify(tasks)}`);
+  } finally {
+    await app.close();
+    for (const key of Object.keys(env)) delete process.env[key];
     removeDir(root);
   }
 });

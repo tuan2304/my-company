@@ -5,6 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { ensureDirs, loadConfig } from '../server/config.mjs';
 import { openDb } from '../server/db.mjs';
+import { agyEngine } from '../server/engines/agy.mjs';
+import { listEngines } from '../server/engines/index.mjs';
 import { startServer } from '../server/index.mjs';
 import { loadProject } from '../server/project.mjs';
 import { Runner } from '../server/runner.mjs';
@@ -169,8 +171,13 @@ test('thứ tự ưu tiên theo cấu hình: engines ["agy","claude"] chạy agy
   }
 });
 
-test('lượt Trưởng nhóm cần MCP: Claude hết hạn mức thì lượt chờ (không đẩy sang agy), các việc làm vẫn chạy bằng agy, công ty không nghỉ', async () => {
+test('mọi AI đang có đều làm được Trưởng nhóm và Giám đốc', () => {
+  for (const engine of listEngines()) assert.equal(engine.capabilities.lead ?? engine.capabilities.mcp, true, engine.id);
+});
+
+test('AI không làm được Trưởng nhóm: Claude hết hạn mức thì lượt chờ (không đẩy sang AI đó), các việc làm vẫn chạy, công ty không nghỉ', async () => {
   const ctx = await setup();
+  agyEngine.capabilities.lead = false;
   try {
     ctx.runner.blockEngine('claude', Date.now() + 3_600_000);
     const created = await ctx.runner.jobs.create({ team: 'backend', title: 'Làm tính năng X', prompt: 'Chia việc giúp tôi' });
@@ -183,6 +190,7 @@ test('lượt Trưởng nhóm cần MCP: Claude hết hạn mức thì lượt c
     assert.equal(ctx.agy().length, 1, 'chỉ việc làm chạy bằng agy');
     assert.equal(ctx.runner.snapshot().pausedUntil, 0);
   } finally {
+    delete agyEngine.capabilities.lead;
     await ctx.cleanup();
   }
 });
@@ -259,8 +267,8 @@ test('GET /api/engines: mọi engine, liên kết hay chưa, model thật, đăn
     assert.equal(agy.order, -1);
     assert.equal(agy.installed, true);
     assert.equal(agy.loggedIn, true);
-    assert.deepEqual(agy.models.map((m) => m.id), ['gemini-3.8-flash-high', 'gemini-3.8-flash-low', 'claude-opus-4-6-thinking']);
-    assert.equal(agy.capabilities.mcp, false);
+    assert.deepEqual(agy.models.map((m) => m.id), ['gemini-helium-high', 'gemini-4-hydrogen-low', 'claude-opus-5-5-high']);
+    assert.equal(agy.capabilities.mcp, true);
     assert.equal(agy.blockedUntil, 0);
 
     // Giờ bị chặn lấy tươi từ runner, không bị kẹt trong bộ nhớ đệm.
@@ -315,8 +323,7 @@ test('GET /api/engines có bảng bậc model → model thật của từng engi
   try {
     const { json } = await get(app.port, '/api/engines');
     assert.deepEqual(json.engines.find((e) => e.id === 'claude').tiers, { haiku: 'haiku', sonnet: 'sonnet', opus: 'opus' });
-    // fake-agy có flash-low, flash-high, opus-thinking: sonnet → flash-high, haiku → flash-low, opus → claude-opus-4-6-thinking
-    assert.deepEqual(json.engines.find((e) => e.id === 'agy').tiers, { haiku: 'gemini-3.8-flash-low', sonnet: 'gemini-3.8-flash-high', opus: 'claude-opus-4-6-thinking' });
+    assert.deepEqual(json.engines.find((e) => e.id === 'agy').tiers, { haiku: 'gemini-4-hydrogen-low', sonnet: 'gemini-helium-high', opus: 'claude-opus-5-5-high' });
   } finally {
     await app.close();
     removeDir(root);

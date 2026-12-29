@@ -90,6 +90,36 @@ function build(look: Look, view: View, arms: Arms, step: number, seated: boolean
     }
   }
 
+  // trang phục theo cấp: khăn (2), áo khoác (3), cầu vai vàng (4), sao trước ngực (5), áo choàng (6)
+  if (look.rank >= 3 && !look.tie) {
+    const coat = darken(shirt, 0.45);
+    if (view === 'front') {
+      r(coat, 7, ty, 2, 6);
+      r(coat, 13, ty, 2, 6);
+    } else if (view === 'back') r(coat, 7, ty, 8, 6);
+    else r(coat, 8, ty, 3, 6);
+  }
+  if (look.rank >= 6) {
+    const cape = '#b3202c';
+    if (view === 'back') {
+      r(cape, 6, ty, 10, 7);
+      r(lighten(cape, 0.2), 7, ty + 1, 1, 6);
+      r(GOLD, 6, ty + 6, 10, 1);
+    } else if (view === 'side') r(cape, 6, ty, 2, 7);
+    else {
+      r(cape, 6, ty, 1, 7);
+      r(cape, 15, ty, 1, 7);
+    }
+  }
+  if (look.rank >= 2 && !look.tie) {
+    r('#e0525f', view === 'side' ? 8 : 8, ty, 6, 1);
+    if (view === 'front') r('#e0525f', 12, ty + 1, 1, 2);
+  }
+  if (look.rank >= 5 && view === 'front') {
+    r(GOLD, 9, ty + 2, 3, 1);
+    r(GOLD, 10, ty + 1, 1, 3);
+  }
+
   // tay
   const swing = step === 1 ? 1 : step === 3 ? -1 : 0;
   if (view === 'side') {
@@ -156,6 +186,11 @@ function build(look: Look, view: View, arms: Arms, step: number, seated: boolean
     }
   }
 
+  if (look.rank >= 4 && view !== 'side') {
+    r(GOLD, 6, ty, 2, 1);
+    r(GOLD, 14, ty, 2, 1);
+  }
+
   // đầu
   r(skin, 5, hy, 12, 10);
   const shine = lighten(hair, 0.22);
@@ -212,6 +247,17 @@ function build(look: Look, view: View, arms: Arms, step: number, seated: boolean
     r(GOLD, 10, hy - 3, 2, 1);
     r(GOLD, 13, hy - 3, 1, 1);
     r('#ffe59a', 8, hy - 2, 6, 1);
+  } else if (look.hat === 'noel') {
+    r('#ffffff', 5, hy, 12, 2);
+    r('#d6313f', 6, hy - 2, 10, 2);
+    r('#d6313f', 8, hy - 4, 7, 2);
+    r('#d6313f', 12, hy - 5, 4, 2);
+    r('#ffffff', 16, hy - 4, 2, 2);
+  } else if (look.hat === 'tet') {
+    r('#c4202b', 5, hy, 12, 2);
+    r('#c4202b', 6, hy - 2, 10, 2);
+    r(GOLD, 5, hy + 1, 12, 1);
+    if (view === 'front') r(GOLD, 10, hy - 1, 2, 2);
   } else if (look.style === 2) {
     r(hair, 8, hy - 1, 6, 1);
     r(hair, 10, hy - 2, 3, 1);
@@ -239,7 +285,7 @@ export function drawPerson(g: G, p: PersonDraw, cx: number, cy: number) {
   const blink = !p.walking && p.t % 3.4 < 0.14;
   const flip = Math.floor(p.t * 5) % 2 === 0;
   const { look } = p;
-  const key = [look.skin, look.hair, look.shirt, look.style, look.crown, look.tie, look.glasses, view, p.arms, step, p.seated, blink && view !== 'back', flip && /up|head/.test(p.arms)].join();
+  const key = [look.skin, look.hair, look.shirt, look.style, look.crown, look.tie, look.glasses, look.rank, look.hat, view, p.arms, step, p.seated, blink && view !== 'back', flip && /up|head/.test(p.arms)].join();
   let sprite = cache.get(key);
   if (!sprite) {
     sprite = build(look, view, p.arms, step, p.seated, blink && view !== 'back', flip);

@@ -38,7 +38,7 @@ const COPY = {
   },
   engine_unsupported: {
     title: 'Engine hiện tại chưa làm được lượt này',
-    cause: 'Lượt của Trưởng nhóm hoặc Giám đốc cần công cụ MCP của công ty, mà engine đang chọn (ví dụ Antigravity) chưa có. Đổi sang engine claude cho lượt này rồi bấm Làm lại.',
+    cause: 'Lượt của Trưởng nhóm hoặc Giám đốc cần công cụ MCP của công ty, mà AI đang chọn chưa có. Liên kết thêm một AI khác ở mục AI rồi bấm Làm lại.',
     recommended: 'redo',
   },
   no_member: {

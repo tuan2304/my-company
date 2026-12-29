@@ -198,6 +198,14 @@ function segmentVerdict(segment, ctx) {
     }
     return OK;
   }
+  if (ctx.rules.mode === 'readonly' && !redirected) {
+    // Lượt duyệt bài: chạy đúng các lệnh kiểm chứng của dự án (khớp từng từ ở đầu lệnh), ở gốc thư mục.
+    const check = (ctx.rules.checks ?? []).some((c) => {
+      const want = c.trim().split(/\s+/);
+      return want.every((w, i) => w === words[i]);
+    });
+    if (check) return path.resolve(ctx.cwd) === path.resolve(ctx.rules.root) ? OK : deny('Lệnh này phải chạy ở gốc thư mục làm việc (bỏ workdir).');
+  }
   if (ctx.rules.mode !== 'readonly') {
     // Lệnh dự án cho phép, rm/node/git checkout trong phạm vi, ghi ra thư mục nháp: dùng chung luật với Claude.
     const same = path.resolve(ctx.cwd) === path.resolve(ctx.rules.root);
@@ -205,8 +213,9 @@ function segmentVerdict(segment, ctx) {
     if (!verdict.allowed) return verdict;
     if (verdict.decision === 'allow') return same ? OK : deny('Lệnh này phải chạy ở gốc thư mục làm việc (bỏ workdir).');
   }
-  const can = ctx.rules.commands?.length && ctx.rules.mode !== 'readonly' ? ` Lệnh được chạy: ${ctx.rules.commands.map((c) => `"${c}"`).join(', ')}.` : '';
-  return deny(`Lệnh "${name || segment.text.slice(0, 40)}" không nằm trong danh sách được phép.${can} Xem file bằng cat, sed -n, rg, git diff; sửa file bằng apply_patch.`);
+  const runnable = (ctx.rules.mode === 'readonly' ? ctx.rules.checks : ctx.rules.commands) ?? [];
+  const can = runnable.length ? ` Lệnh được chạy: ${runnable.map((c) => `"${c}"`).join(', ')}.` : '';
+  return deny(`Lệnh "${name || segment.text.slice(0, 40)}" không nằm trong danh sách được phép.${can} Xem file bằng cat, sed -n, rg, git diff${ctx.rules.mode === 'readonly' ? '' : '; sửa file bằng apply_patch'}.`);
 }
 
 /** Đường dẫn trong một bản vá của apply_patch. */
@@ -256,7 +265,7 @@ async function main() {
       toolName: event.tool_name, toolInput: event.tool_input, cwd: event.cwd,
       rules: {
         root: process.env.COMPANY_GUARD_ROOT, allow: list('COMPANY_GUARD_ALLOW'), mode: process.env.COMPANY_GUARD_MODE || 'worker',
-        links: list('COMPANY_GUARD_LINKS'), commands: list('COMPANY_GUARD_COMMANDS'), reads: list('COMPANY_GUARD_READS'),
+        links: list('COMPANY_GUARD_LINKS'), commands: list('COMPANY_GUARD_COMMANDS'), reads: list('COMPANY_GUARD_READS'), checks: list('COMPANY_GUARD_CHECKS'),
       },
     });
     if (!verdict.allowed) {

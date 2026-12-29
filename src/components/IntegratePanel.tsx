@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import type { IntegrationInfo, PushMainInfo } from '@/lib/types';
+import CompareSection from './CompareSection';
 import PreviewSection from './PreviewSection';
 
 interface Props {
@@ -25,6 +26,7 @@ export default function IntegratePanel({ kind, id }: Props) {
   const onChanged = useCallback(() => setVersion((v) => v + 1), []);
   return (
     <>
+      <CompareSection kind={kind} id={id} />
       <PreviewSection kind={kind} id={id} />
       <IntegrateSection kind={kind} id={id} version={version} onChanged={onChanged} />
       <PushMainSection kind={kind} id={id} version={version} onChanged={onChanged} />

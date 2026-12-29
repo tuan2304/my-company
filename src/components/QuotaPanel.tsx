@@ -13,10 +13,15 @@ export default function QuotaPanel({ company, now }: { company: CompanyState; no
 
   return (
     <div className="quota" aria-label="Hạn mức">
-      {paused && (
+      {paused && !company.cap && (
         <p className="notice">
           {many ? 'Mọi AI đã liên kết đều hết hạn mức.' : 'Hết hạn mức.'} Cả công ty nghỉ giải lao, làm tiếp sau{' '}
           <strong>{formatCountdown(company.pausedUntil, now)}</strong> (lúc {formatClock(company.pausedUntil)}).
+        </p>
+      )}
+      {company.cap && company.cap.resetsAt > now && now > 0 && (
+        <p className="notice">
+          Đã dùng {Math.round(company.cap.used * 100)}%, tới mức {Math.round(company.cap.limit * 100)}% bạn đặt cho {windowLabel(company.cap.window).toLowerCase()}. Công ty không nhận việc mới bằng Claude tới {formatWhen(company.cap.resetsAt, now)}, phần còn lại để bạn dùng. Đổi mức trong Cài đặt.
         </p>
       )}
       {many && (

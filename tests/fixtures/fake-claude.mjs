@@ -81,6 +81,10 @@ const doWork = () => {
     file = 'shared.txt'; // mọi việc cùng sửa một file: gộp nhánh sẽ xung đột
     content = `nội dung của ${base}\n`;
   }
+  if (process.env.FAKE_CLAUDE_FILE) { // tên file khác, để thấy hai lượt làm chồng lên nhau
+    file = process.env.FAKE_CLAUDE_FILE;
+    fs.mkdirSync(file.split('/').slice(0, -1).join('/') || '.', { recursive: true });
+  }
   fs.writeFileSync(file, content);
   out({ type: 'assistant', message: { content: [{ type: 'text', text: 'Mình bắt đầu làm.' }, { type: 'tool_use', name: 'Write', input: { file_path: file, content } }] } });
   // FAKE_SIDE_EFFECT='tsconfig.json': file do lệnh khác tự sinh (như next dev sửa tsconfig.json), không qua công cụ ghi file.

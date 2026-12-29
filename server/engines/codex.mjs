@@ -14,7 +14,8 @@ import { SCRATCH_DIR } from '../path-guard.mjs';
  * - Mọi cấu hình truyền qua dòng lệnh và --ignore-user-config, không ghi gì vào ~/.codex hay vào dự án. Hook truyền kiểu này chưa được
  *   "tin cậy" nên phải có --dangerously-bypass-hook-trust, nếu không Codex bỏ qua hook. Chính hook đó là bộ chặn của công ty.
  * - Sandbox workspace-write của Codex chặn thêm việc ghi ra ngoài thư mục làm việc. approval_policy=never: xin vượt sandbox là bị từ chối.
- * - Công cụ của công ty (hỏi Trưởng nhóm, mở thử trang) chạy được qua MCP. Vai Trưởng nhóm và Giám đốc chưa mở (lead: false).
+ * - Công cụ của công ty (hỏi Trưởng nhóm, giao việc, duyệt bài, mở thử trang) chạy được qua MCP, nên Trưởng nhóm và Giám đốc cũng chạy được.
+ *   Lượt duyệt bài cần chạy test (có ghi file tạm) nên dùng sandbox workspace-write, còn bộ chặn của công ty vẫn cấm sửa file.
  * - Hết hạn mức: "You've hit your usage limit. ... try again at 5:27 PM." (giờ máy). Model không có trong gói: "... model is not supported...".
  */
 
@@ -64,7 +65,7 @@ function windowsSandbox(env = process.env) {
   }
 }
 
-export function buildCodexArgs({ model, effort, readonly, resume, session, network = false, mcp = null, platform = process.platform }) {
+export function buildCodexArgs({ model, effort, readonly, checks = false, resume, session, network = false, mcp = null, platform = process.platform }) {
   const guard = `node "${path.join(SERVER_DIR, 'codex-guard.mjs')}"`;
   const hook = { type: 'command', command: guard, timeout: 60 };
   const conf = {
@@ -72,7 +73,7 @@ export function buildCodexArgs({ model, effort, readonly, resume, session, netwo
     hooks: { PreToolUse: [{ matcher: '.*', hooks: [hook] }], UserPromptSubmit: [{ hooks: [hook] }] },
     // Mã thông báo của công ty chỉ dành cho cầu nối MCP, lệnh shell không thấy được.
     shell_environment_policy: { exclude: ['COMPANY_*'] },
-    ...(network && !readonly ? { 'sandbox_workspace_write.network_access': true } : {}),
+    ...(network && (!readonly || checks) ? { 'sandbox_workspace_write.network_access': true } : {}),
     ...(platform === 'win32' ? { 'windows.sandbox': windowsSandbox() } : {}),
     ...(mcp ? {
       'mcp_servers.company': {
@@ -83,7 +84,7 @@ export function buildCodexArgs({ model, effort, readonly, resume, session, netwo
   };
   return [
     'exec', '--json', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--dangerously-bypass-hook-trust',
-    '--web-search', 'disabled', '--sandbox', readonly ? 'read-only' : 'workspace-write',
+    '--web-search', 'disabled', '--sandbox', readonly && !checks ? 'read-only' : 'workspace-write',
     ...Object.entries(conf).flatMap(([k, v]) => ['-c', `${k}=${toml(v)}`]),
     ...(model ? ['--model', model] : []),
     ...(effort ? ['--effort', effort] : []),
@@ -221,25 +222,26 @@ function placeSkills(cwd, skillsDir) {
   return names;
 }
 
-export function prepareCodexRun({ cwd, runDir, readonly, commands = [], systemText = '', skillsDir = null, prompt = '', resume = false, mcp = null, task }) {
+export function prepareCodexRun({ cwd, runDir, readonly, commands = [], checks = [], systemText = '', skillsDir = null, prompt = '', resume = false, mcp = null, task }) {
   const mark = path.join(runDir, 'codex-guard.mark');
   fs.rmSync(mark, { force: true });
   const model = resolveModel(task.model, codexEngine.models, codexEngine.unavailable);
   const skills = readonly ? [] : placeSkills(cwd, skillsDir);
-  const shell = readonly || commands.length === 0 ? '' : ` Ngoài ra được chạy: ${commands.map((c) => `\`${c}\``).join(', ')} (được thêm tham số).`;
+  const runnable = readonly ? checks : commands;
+  const shell = runnable.length === 0 ? '' : ` Ngoài ra được chạy: ${runnable.map((c) => `\`${c}\``).join(', ')} (được thêm tham số).`;
   const rules = [
     '## Giới hạn của công cụ (hệ thống chặn thật)',
     `- Xem file bằng lệnh đơn giản: \`rg\`, \`cat\`, \`sed -n "10,40p" file\`, \`ls\`, \`git diff\`, \`git log\`.${shell} Lệnh khác bị từ chối; bị từ chối thì đổi cách, đừng lách.`,
     '- Không dùng biến, $(...), ngoặc nhọn hay chạy nền trong lệnh. Không ghi file bằng lệnh shell.',
-    readonly ? '- Lượt này chỉ được đọc, không sửa file.' : '- Sửa file bằng apply_patch, chỉ trong phạm vi được giao. Xem ảnh bằng view_image.',
+    readonly ? '- Lượt này chỉ được đọc, không sửa file. Xem ảnh bằng view_image.' : '- Sửa file bằng apply_patch, chỉ trong phạm vi được giao. Xem ảnh bằng view_image.',
     ...(skills.length ? [`- Skill nằm ở ${skills.map((s) => `\`${SKILLS_DIR}/${s}/SKILL.md\``).join(', ')}: đọc skill liên quan trước khi làm.`] : []),
   ].join('\n');
   return {
     cwd,
-    args: buildCodexArgs({ model, effort: task.effort, readonly, resume, session: task.session_id, network: commands.length > 0, mcp }),
+    args: buildCodexArgs({ model, effort: task.effort, readonly, resume, session: task.session_id, network: runnable.length > 0, checks: checks.length > 0, mcp }),
     // Phiên làm tiếp đã có sẵn chỉ dẫn trong lịch sử.
     prompt: resume ? prompt : `# Vai trò và quy tắc của bạn\n\n${systemText.trim()}\n\n${rules}\n\n---\n\n${prompt}`,
-    env: { COMPANY_GUARD_MARK: mark, ...(mcp ? { COMPANY_API_URL: mcp.url, COMPANY_RUN_TOKEN: mcp.token } : {}) },
+    env: { COMPANY_GUARD_MARK: mark, COMPANY_GUARD_CHECKS: JSON.stringify(readonly ? checks : []), ...(mcp ? { COMPANY_API_URL: mcp.url, COMPANY_RUN_TOKEN: mcp.token } : {}) },
     mark,
     model,
   };
@@ -269,7 +271,7 @@ const INSTALL = 'Cài Codex CLI (npm install -g @openai/codex), chạy "codex" m
 export const codexEngine = {
   id: 'codex',
   label: 'Codex (ChatGPT)',
-  capabilities: { mcp: true, lead: false, maxTurns: false, triage: false },
+  capabilities: { mcp: true, lead: true, maxTurns: false, triage: false },
   skillMode: 'native',
   workspaceExcludes: [],
   models: null,
@@ -291,9 +293,7 @@ export const codexEngine = {
   // Mọi tham số phụ thuộc lượt chạy nằm trong prepare.
   taskArgs: () => [],
   answerArgs: () => [],
-  leadArgs() {
-    throw new Error('Engine codex chưa chạy được lượt của Trưởng nhóm hoặc Giám đốc.');
-  },
+  leadArgs: () => [],
   guardSettings: () => ({}),
   prepare: prepareCodexRun,
   /** Bộ chặn phải báo đã chạy trước khi model làm bất cứ điều gì. Không thấy dấu thì không tin được: trả lý do để tắt phiên. */

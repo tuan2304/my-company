@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -8,15 +9,27 @@ import { detectEngines } from './engines/index.mjs';
 import { ensureDirs } from './config.mjs';
 import { inspect as inspectIntegration, inspectPush, integrate as integrateIntoProject, pushToMain, redo, undo } from './integrate.mjs';
 import { inspectEpicFailure, recoverEpic } from './epic-recovery.mjs';
+import { askCompany } from './ask-company.mjs';
+import { Backup } from './backup.mjs';
+import { Checkup } from './checkup.mjs';
+import { Compare } from './compare.mjs';
+import { Deploy } from './deploy.mjs';
 import { estimateQuota } from './estimate.mjs';
+import { followUp, followUps } from './followup.mjs';
+import { learnFrom } from './learn.mjs';
+import { Notes } from './notes.mjs';
+import { Settings } from './settings.mjs';
 import { MAX_IMAGES_BODY, readImage, saveImages } from './owner-images.mjs';
 import { OwnerPreview } from './owner-preview.mjs';
 import { quickTask } from './quick.mjs';
+import { Gmail } from './gmail.mjs';
+import { Telegram } from './telegram.mjs';
 import { inspectFailure, recoverTask } from './recovery.mjs';
 import { loginPage } from './login-page.mjs';
 import { loadProject } from './project.mjs';
 import { addProject, browse, checkFolder, listProjects, ProjectError, removeProject } from './projects.mjs';
 import { PushService } from './push.mjs';
+import { collectRanks } from './ranks.mjs';
 import { reportToMarkdown, weeklyReport } from './report.mjs';
 import { Runner, UserError } from './runner.mjs';
 import { Scheduler, validateSchedule } from './scheduler.mjs';
@@ -99,11 +112,16 @@ export async function prepareUi({ cfg, dev = false }) {
  * Máy chủ chỉ nghe ở 127.0.0.1 và từ chối yêu cầu có Host/Origin lạ để chặn trang web
  * bên ngoài lén giao việc cho agent (CSRF, DNS rebinding).
  */
-export async function startServer({ cfg, dev = false, withUi = true, uiHandler = null, ui = null, onOpenProject = null, notice = null, log = console.log }) {
+export async function startServer({ cfg, dev = false, withUi = true, uiHandler = null, ui = null, onOpenProject = null, notice = null, log = console.log, services = null, parked = false }) {
   ensureDirs(cfg);
+  // `services`: phần dùng chung của cả công ty khi nhiều dự án cùng chạy (company.mjs). `parked`: chạy phía sau, không mở cổng giao diện.
+  const settings = services?.settings ?? new Settings(cfg.sharedDataDir);
+  cfg = { ...cfg, elsewhere: services?.elsewhere };
+  cfg.settings = settings;
   const store = openDb(path.join(cfg.dataDir, 'company.db'));
   // Phiên đăng nhập và thiết bị nhận thông báo thuộc về công ty, không thuộc dự án nào: chuyển dự án không phải nhập lại PIN.
   const sharedStore = cfg.sharedDataDir === cfg.dataDir ? store : openDb(path.join(cfg.sharedDataDir, 'company.db'));
+  const notes = new Notes(sharedStore.db);
 
   const config = { teams: [], project: null, error: null };
   const reload = () => {
@@ -117,10 +135,11 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
   };
   reload();
 
-  const runner = new Runner({ cfg, store, getTeams: () => config.teams, getProject: () => config.project });
+  const runner = new Runner({ cfg, store, getTeams: () => config.teams, getProject: () => settings.withMemory(config.project) });
+  const backup = new Backup({ cfg, settings, log, now: cfg.clock ?? Date.now });
   const templates = () => loadTemplates({ dir: cfg.templatesDir, localDir: path.join(cfg.sharedLocalDir, 'templates') });
   const scheduler = new Scheduler({
-    store, runner, reload, log,
+    store, runner, reload, log, chores: [() => backup.tick(), () => checkup.tick()],
     getTemplates: () => templates().templates,
     now: cfg.clock ?? Date.now,
   });
@@ -151,8 +170,13 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
   });
   pushService.start();
 
+  /** Rút điều cần nhớ từ lời chủ chê hoặc dặn; chạy ngầm, hỏng thì thôi. */
+  const learn = (text) => {
+    learnFrom({ runner, settings, text, dataDir: cfg.dataDir }).then((note) => note && push('memory', note)).catch((err) => log(`Không rút được điều cần nhớ: ${err.message}`));
+  };
   const ownerPreview = new OwnerPreview({ cfg, store, previews: runner.previews, getProject: () => config.project, log, ...(cfg.previewServe ? { serve: cfg.previewServe } : {}) });
 
+  let closing = false;
   const sseClients = new Set();
   const push = (type, data) => {
     const frame = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -163,6 +187,38 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
   runner.on('state', (state) => push('state', state));
   runner.on('job', (job) => push('job', job));
   runner.on('epic', (epic) => push('epic', epic));
+
+  const checkup = new Checkup({ cfg, store, settings, previews: runner.previews, log, now: cfg.clock ?? Date.now, busy: () => runner.running.size > 0, onDone: (last) => push('checkup', last) });
+  const deploy = new Deploy({ cfg, settings, log, onDone: () => push('deploy', {}) });
+  const compare = new Compare({
+    cfg, store, previews: runner.previews, log, enabled: () => settings.get('compare') === true,
+    onReady: (kind, id) => {
+      push('compare', { kind, id });
+      telegram?.pictures(office, kind, id).catch((err) => log(`Không gửi được ảnh qua Telegram: ${err.message}`));
+    },
+  });
+  // Kết quả vừa xong mà có đổi giao diện: tự chụp ảnh trước và sau. Việc sửa thêm thì chụp lại cho kết quả gốc.
+  const finished = new Map();
+  const shootWhen = (kind, wanted) => (row) => {
+    const key = `${kind}:${row.id}`;
+    const fresh = finished.get(key) !== row.status;
+    finished.set(key, row.status);
+    if (!fresh || row.status !== wanted || closing) return;
+    if (kind === 'epic') void compare.auto('epic', row.id);
+    else if (row.kind === 'work' && row.follow_of) {
+      const root = JSON.parse(row.follow_of);
+      void compare.auto(root.kind, root.id);
+    } else if (row.kind === 'work' && !row.job_id && !row.epic_id) void compare.auto('task', row.id);
+  };
+  runner.on('epic', shootWhen('epic', 'awaiting_result'));
+  runner.on('task', shootWhen('task', 'done'));
+
+  const office = { id: cfg.projectId, get name() { return config.project?.name || cfg.projectName; }, cfg, store, runner, compare, learn };
+  const each = services?.each ?? ((fn) => [fn(runner)]);
+  const gmail = services?.gmail ?? new Gmail({ dataDir: cfg.sharedDataDir, google: cfg.gmailApi });
+  // Telegram: bot riêng của chủ. `cfg.telegramApi` = null thì tắt (kiểm thử).
+  const telegram = services ? services.telegram : cfg.telegramApi === null ? null : new Telegram({ dataDir: cfg.sharedDataDir, offices: () => (cfg.projectProblem ? [] : [office]), api: cfg.telegramApi, log });
+  const unwatch = telegram?.watch(office);
 
   /** Kiểm tra nguồn và kiểu nội dung của yêu cầu ghi. Trả về true nếu đã trả lời lỗi. */
   function rejectBadWrite(req, res, remote) {
@@ -307,7 +363,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
         if (ctx.remote) throw new UserError('Việc này chỉ làm được trên máy tính đang chạy công ty.');
       };
       try {
-        if (method === 'GET' && pathname === '/api/projects') return sendJson(res, 200, { projects: listProjects(cfg), canAdd: !ctx.remote });
+        if (method === 'GET' && pathname === '/api/projects') return sendJson(res, 200, { projects: listProjects(cfg).map((p) => ({ ...p, behind: services?.background()[p.id] ?? null })), canAdd: !ctx.remote });
         if (method === 'GET' && pathname === '/api/folders') {
           local();
           return sendJson(res, 200, await browse(url.searchParams.get('path'), cfg.projectRootSource === 'parent' ? cfg.projectRoot : path.dirname(cfg.projectRoot)));
@@ -332,9 +388,12 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
               if (!onOpenProject) throw new UserError('Bản đang chạy không chuyển dự án được.');
               if (runner.running.size > 0) throw new UserError(`${runner.running.size} nhân viên đang làm dở ở dự án này. Đợi họ xong (hoặc bấm Dừng hết) rồi hãy bỏ.`);
             }
+            const away = services?.background()[id];
+            if (away?.running) throw new UserError(`${away.running} nhân viên đang làm dở ở dự án này. Đợi họ xong (hoặc bấm Dừng hết) rồi hãy bỏ.`);
+            if (away) await services.release(id);
             const next = removeProject(cfg, id);
             // Bỏ dự án đang mở: chuyển sang dự án còn lại, hoặc về trạng thái chưa có dự án.
-            if (next && onOpenProject) res.once('finish', () => setTimeout(() => onOpenProject(next), 30));
+            if (next && onOpenProject) res.once('finish', () => setTimeout(() => onOpenProject(next, { drop: true }), 30));
             return sendJson(res, 200, { projects: listProjects(cfg), opening: next });
           }
           if (project.current && !cfg.projectProblem) return sendJson(res, 200, { opening: false });
@@ -343,8 +402,6 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
           const found = await checkFolder(project.root, { toolDir: cfg.toolDir });
           if (found.status === 'needs_git') throw new UserError('Dự án này chưa có git. Hãy thêm lại thư mục để tạo git.');
           if (found.status === 'bad') throw new UserError(found.note);
-          const busy = runner.running.size;
-          if (busy > 0) throw new UserError(`${busy} nhân viên đang làm dở ở dự án hiện tại. Đợi họ xong (hoặc bấm Dừng hết) rồi hãy chuyển.`);
           // Trả lời xong mới đóng máy chủ, để trình duyệt nhận được câu trả lời này.
           res.once('finish', () => setTimeout(() => onOpenProject(id), 30));
           return sendJson(res, 202, { opening: true });
@@ -381,13 +438,15 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
         if (!found.installed) throw new UserError(`${found.label} chưa cài hoặc không chạy được lệnh. ${found.detail}`.trim());
         if (found.loggedIn === false) throw new UserError(`${found.label} chưa đăng nhập. ${found.detail}`.trim());
       }
-      runner.setEngines(order);
+      each((r) => r.setEngines(order));
       // Trả luôn danh sách mới (đã có kết quả dò máy ở trên) để giao diện không phải dò lại một lần nữa.
       const linked = cfg.engines;
       const engines = info.map((e) => ({ ...e, linked: linked.includes(e.id), order: linked.indexOf(e.id) }));
       enginesCache = { at: Date.now(), engines };
       return sendJson(res, 200, { order: linked, engines });
     }
+
+    if (method === 'GET' && pathname === '/api/ranks') return sendJson(res, 200, { ranks: collectRanks(cfg.sharedDataDir) });
 
     if (method === 'GET' && pathname === '/api/doctor') return sendJson(res, 200, { checks: await runDoctor(cfg) });
 
@@ -480,6 +539,55 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       await ownerPreview.close();
       return sendJson(res, 200, ownerPreview.status({ remote: ctx.remote }));
     }
+    // ---- Ảnh trước và sau ----
+    const compareMatch = pathname.match(/^\/api\/compare\/(task|job|epic)\/(\d+)(?:\/([\w-]+\.jpg))?$/);
+    if (compareMatch) {
+      const [, kind, rawId, file] = compareMatch;
+      const id = Number(rawId);
+      if (file) {
+        const at = compare.image(kind, id, file);
+        if (!at) return sendJson(res, 404, { error: 'Không có ảnh này.' });
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=60' });
+        res.end(fs.readFileSync(at));
+        return undefined;
+      }
+      if (method === 'POST') compare.start(kind, id, { secrets: (await readJson(req)).secrets === true }).catch(() => {});
+      return sendJson(res, 200, await compare.status(kind, id));
+    }
+
+    // ---- Tự khám web ----
+    if (pathname === '/api/checkup') {
+      if (method === 'POST') {
+        if (!checkup.status().possible) throw new UserError('Dự án này không phải trang web mà công ty biết cách mở, hoặc máy chưa có Edge hay Chrome.');
+        checkup.start().catch((err) => log(`Không khám web được: ${err.message}`));
+      }
+      return sendJson(res, 200, checkup.status());
+    }
+
+    // ---- Đưa web lên mạng: đổi lệnh chỉ trên máy tính, bấm chạy thì ở đâu cũng được ----
+    if (pathname === '/api/deploy' || pathname === '/api/deploy/config') {
+      if (cfg.projectProblem) throw new UserError('Chưa mở dự án nào.');
+      if (method === 'POST' && pathname.endsWith('config')) {
+        if (ctx.remote) throw new UserError('Nơi đặt web chỉ đổi được trên máy tính đang chạy công ty.');
+        deploy.configure(await readJson(req));
+      } else if (method === 'POST') deploy.start().catch(() => {});
+      return sendJson(res, 200, { ...(await deploy.status()), local: !ctx.remote });
+    }
+
+    // ---- Telegram: mã bot chỉ nhập được trên máy tính ----
+    if (pathname === '/api/telegram' || pathname.startsWith('/api/telegram/')) {
+      if (!telegram) return sendJson(res, 404, { error: 'Telegram đang tắt.' });
+      if (method === 'POST') {
+        if (ctx.remote) throw new UserError('Phần này chỉ làm được trên máy tính đang chạy công ty.');
+        const action = pathname.slice('/api/telegram/'.length);
+        if (action === 'connect') await telegram.connect((await readJson(req)).token);
+        else if (action === 'repair') telegram.repair();
+        else if (action === 'disconnect') telegram.disconnect();
+        else return sendJson(res, 404, { error: 'Không có đường dẫn này.' });
+      }
+      return sendJson(res, 200, { ...telegram.status(), ...(ctx.remote ? { code: null } : {}), local: !ctx.remote });
+    }
+
     const previewMatch = pathname.match(/^\/api\/preview\/(task|job|epic)\/(\d+)$/);
     if (previewMatch && method === 'POST') {
       reload();
@@ -506,12 +614,113 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
         : { quick: estimateQuota({ store, kind: 'quick' }), epic: estimateQuota({ store, kind: 'epic' }) });
     }
 
+    // Chỉ hỏi: Giám đốc đọc code rồi trả lời, không sửa gì.
+    if (method === 'POST' && pathname === '/api/ask') {
+      reload();
+      const body = await readJson(req, MAX_IMAGES_BODY);
+      return sendJson(res, 201, { task: askCompany(runner, { text: body.prompt, images: saveImages(cfg.dataDir, body.images, body.docs) }) });
+    }
+
+    // Sửa thêm trên một kết quả đã có.
+    const followMatch = pathname.match(/^\/api\/followup\/(task|job|epic)\/(\d+)$/);
+    if (followMatch) {
+      const [kind, id] = [followMatch[1], Number(followMatch[2])];
+      if (method === 'POST') {
+        reload();
+        const body = await readJson(req, MAX_IMAGES_BODY);
+        await followUp(runner, { kind, id, text: body.text, images: saveImages(cfg.dataDir, body.images, body.docs) });
+        learn(body.text);
+      }
+      return sendJson(res, 200, { tasks: followUps(store, kind, id).map((t) => ({ id: t.id, title: t.title, member: t.member, status: t.status, created_at: t.created_at })) });
+    }
+
+    // Danh sách ý tưởng (việc để dành).
+    if (pathname === '/api/ideas') {
+      if (method === 'POST') {
+        const text = String((await readJson(req)).text ?? '').trim();
+        if (text.length < 3 || text.length > 4000) throw new UserError('Ý tưởng cần từ 3 đến 4.000 ký tự.');
+        store.addIdea({ text });
+      }
+      return sendJson(res, 200, { ideas: store.listIdeas() });
+    }
+    const ideaMatch = pathname.match(/^\/api\/ideas\/(\d+)\/(edit|drop)$/);
+    if (ideaMatch && method === 'POST') {
+      const id = Number(ideaMatch[1]);
+      if (ideaMatch[2] === 'drop') store.dropIdea(id);
+      else {
+        const text = String((await readJson(req)).text ?? '').trim();
+        if (text.length < 3 || text.length > 4000) throw new UserError('Ý tưởng cần từ 3 đến 4.000 ký tự.');
+        store.editIdea(id, text);
+      }
+      return sendJson(res, 200, { ideas: store.listIdeas() });
+    }
+
+    // Ghi chú riêng của chủ (chung mọi dự án).
+    if (pathname === '/api/notes') {
+      if (method !== 'POST') return sendJson(res, 200, { notes: notes.list() });
+      const body = await readJson(req, 400_000);
+      const saved = notes.save({ id: Number(body.id) || null, rev: Number(body.rev) || null, text: body.text });
+      return sendJson(res, 200, { ...saved, notes: notes.list() });
+    }
+    const noteMatch = pathname.match(/^\/api\/notes\/(\d+)\/(pin|drop|restore)$/);
+    if (noteMatch && method === 'POST') {
+      const id = Number(noteMatch[1]);
+      if (noteMatch[2] === 'pin') notes.pin(id, Boolean((await readJson(req)).on));
+      else notes[noteMatch[2]](id);
+      return sendJson(res, 200, { notes: notes.list() });
+    }
+
+    // ---- Gmail của chủ, chỉ đọc. Nối và ngắt chỉ trên máy tính; đọc thì cả trên điện thoại đã nhập PIN ----
+    if (pathname === '/api/gmail' || pathname.startsWith('/api/gmail/')) {
+      const action = pathname.slice('/api/gmail/'.length);
+      if (method === 'POST') {
+        if (ctx.remote) throw new UserError('Phần này chỉ làm được trên máy tính đang chạy công ty.');
+        if (action === 'client') gmail.setClient((await readJson(req)).text);
+        else if (action === 'login') return sendJson(res, 200, await gmail.startLogin());
+        else if (action === 'disconnect') await gmail.disconnect();
+        else return sendJson(res, 404, { error: 'Không có đường dẫn này.' });
+      } else if (action === 'messages') {
+        return sendJson(res, 200, await gmail.list({ q: url.searchParams.get('q') ?? '', unread: url.searchParams.get('unread') === '1', page: url.searchParams.get('page') ?? '' }));
+      } else if (action) {
+        const id = action.match(/^messages\/([0-9a-f]{6,32})$/)?.[1];
+        return id ? sendJson(res, 200, { message: await gmail.read(id) }) : sendJson(res, 404, { error: 'Không có đường dẫn này.' });
+      }
+      return sendJson(res, 200, { ...gmail.status(), local: !ctx.remote });
+    }
+
+    // Cài đặt chung của công ty.
+    if (pathname === '/api/settings' || pathname.startsWith('/api/settings/')) {
+      const action = pathname.slice('/api/settings/'.length);
+      if (method === 'POST') {
+        const body = await readJson(req);
+        if (action === 'remember') settings.remember(body.text);
+        else if (action === 'forget') settings.forget(Number(body.id));
+        else if (action === 'learn') settings.set('learn', body.on === true);
+        else if (action === 'compare') settings.set('compare', body.on === true);
+        else if (action === 'check') settings.set('check', { ...settings.get('check'), weekly: body.on === true });
+        else if (action === 'cap') {
+          settings.setCap(body);
+          each((r) => r.applyCap());
+        } else if (action === 'backup') {
+          if (ctx.remote) throw new UserError('Chỗ lưu bản sao chỉ đổi được trên máy tính đang chạy công ty.');
+          backup.configure(body);
+        } else if (action === 'backup-now') {
+          try {
+            backup.run();
+          } catch (err) {
+            throw new UserError(`Không sao lưu được: ${err.message}`);
+          }
+        } else return sendJson(res, 404, { error: 'Không có đường dẫn này.' });
+      }
+      return sendJson(res, 200, { memory: settings.get('memory'), learn: settings.get('learn'), cap: settings.get('cap'), capNow: runner.capNow(), backup: backup.status(), compare: settings.get('compare'), check: settings.get('check'), local: !ctx.remote });
+    }
+
     // Việc nhỏ: giao thẳng cho một nhân viên, không qua kế hoạch và lượt duyệt.
     if (method === 'POST' && pathname === '/api/quick') {
       reload();
       const body = await readJson(req, MAX_IMAGES_BODY);
       const runAt = readRunAt(body.runAt);
-      const result = await quickTask(runner, { prompt: body.prompt, images: saveImages(cfg.dataDir, body.images), runAt, force: body.force === true });
+      const result = await quickTask(runner, { prompt: body.prompt, images: saveImages(cfg.dataDir, body.images, body.docs), runAt, force: body.force === true });
       return sendJson(res, result.big ? 200 : 201, result);
     }
 
@@ -538,7 +747,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       reload();
       const body = await readJson(req, MAX_IMAGES_BODY);
       const runAt = readRunAt(body.runAt);
-      const epic = await runner.epics.create({ title: body.title, prompt: body.prompt, acceptance: body.acceptance, images: saveImages(cfg.dataDir, body.images), runAt });
+      const epic = await runner.epics.create({ title: body.title, prompt: body.prompt, acceptance: body.acceptance, images: saveImages(cfg.dataDir, body.images, body.docs), runAt });
       return sendJson(res, 201, { epic });
     }
 
@@ -562,9 +771,15 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
         const body = await readJson(req);
         if (action === 'approve-plan') await runner.epics.approvePlan(id);
         else if (action === 'schedule-plan') runner.epics.schedulePlan(id, readRunAt(body.runAt));
-        else if (action === 'reject-plan') runner.epics.rejectPlan(id, body.feedback);
+        else if (action === 'reject-plan') {
+          runner.epics.rejectPlan(id, body.feedback);
+          learn(body.feedback);
+        }
         else if (action === 'approve-result') await runner.epics.approveResult(id);
-        else if (action === 'reject-result') runner.epics.rejectResult(id, body.feedback);
+        else if (action === 'reject-result') {
+          runner.epics.rejectResult(id, body.feedback);
+          learn(body.feedback);
+        }
         else await runner.epics.stop(id, 'Yêu cầu bị dừng theo yêu cầu.');
         return sendJson(res, 200, { epic: store.getEpic(id) });
       }
@@ -688,18 +903,18 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       return sendJson(res, 200, { schedule: scheduler.describe(store.getSchedule(id)) });
     }
 
-    if (method === 'POST' && pathname === '/api/stop-all') return sendJson(res, 200, { stopped: runner.stopAll() });
+    if (method === 'POST' && pathname === '/api/stop-all') return sendJson(res, 200, { stopped: each((r) => r.stopAll()).reduce((a, b) => a + b, 0) });
 
     // Bật/tắt tự chuyển việc lỗi và xung đột gộp nhánh cho Team Kỹ thuật.
     if (method === 'POST' && pathname === '/api/tech-auto') {
       const body = await readJson(req);
-      runner.tech.setAuto(Boolean(body.on));
+      each((r) => r.tech.setAuto(Boolean(body.on)));
       return sendJson(res, 200, { company: runner.snapshot() });
     }
 
     if (method === 'POST' && pathname === '/api/pause') {
       const body = await readJson(req);
-      runner.setManualPause(Boolean(body.paused));
+      each((r) => r.setManualPause(Boolean(body.paused)));
       return sendJson(res, 200, { company: runner.snapshot() });
     }
 
@@ -777,53 +992,103 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       })
     : null;
 
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(cfg.port, cfg.host, resolve);
-  });
-  actualPort = server.address().port;
-  runner.apiUrl = `http://127.0.0.1:${actualPort}`;
-
-  // Cổng từ xa lỗi (ví dụ trùng cổng) không làm sập cả công ty: cổng chính vẫn chạy, chỉ báo rõ là từ xa chưa bật.
-  let remotePort = null;
-  if (remoteServer) {
+  // Công cụ của nhân viên (MCP) gọi vào một cổng riêng của dự án này, để khi dự án lùi ra sau (nhường cổng chính) họ vẫn làm việc được.
+  const agentServer = http.createServer(async (req, res) => {
     try {
-      await new Promise((resolve, reject) => {
-        remoteServer.once('error', reject);
-        remoteServer.listen(cfg.remotePort, '127.0.0.1', resolve);
-      });
-      remotePort = remoteServer.address().port;
-      if (!auth.hasPin()) log('Chưa đặt PIN nên cổng từ xa từ chối mọi yêu cầu. Chạy "npm run pin -- set" để đặt.');
+      setBaseHeaders(res);
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (req.headers.host !== `127.0.0.1:${agentServer.address()?.port}` || req.headers.origin || !url.pathname.startsWith('/api/agent/')) return sendJson(res, 404, { error: 'Không có đường dẫn này.' });
+      return await handleApi(req, res, url);
     } catch (err) {
-      log(`Không mở được cổng từ xa ${cfg.remotePort}: ${err.message}. Truy cập từ xa chưa bật.`);
+      return fail(res, err);
     }
+  });
+  await new Promise((resolve, reject) => {
+    agentServer.once('error', reject);
+    agentServer.listen(0, '127.0.0.1', resolve);
+  });
+  runner.apiUrl = `http://127.0.0.1:${agentServer.address().port}`;
+
+  const listenOn = (srv, port, host) => new Promise((resolve, reject) => {
+    srv.once('error', reject);
+    srv.listen(port, host, () => { srv.off('error', reject); resolve(); });
+  });
+  const stopListening = async (srv) => {
+    if (!srv?.listening) return;
+    await new Promise((resolve) => {
+      srv.close(() => resolve());
+      srv.closeAllConnections?.();
+    });
+  };
+
+  /** Mở cổng giao diện (máy tính, điện thoại, bản xem thử trên điện thoại). */
+  async function openPorts() {
+    await listenOn(server, cfg.port, cfg.host);
+    actualPort = server.address().port;
+
+    // Cổng từ xa lỗi (ví dụ trùng cổng) không làm sập cả công ty: cổng chính vẫn chạy, chỉ báo rõ là từ xa chưa bật.
+    remotePort = null;
+    if (remoteServer) {
+      try {
+        await listenOn(remoteServer, cfg.remotePort, '127.0.0.1');
+        remotePort = remoteServer.address().port;
+        if (!auth.hasPin()) log('Chưa đặt PIN nên cổng từ xa từ chối mọi yêu cầu. Chạy "npm run pin -- set" để đặt.');
+      } catch (err) {
+        log(`Không mở được cổng từ xa ${cfg.remotePort}: ${err.message}. Truy cập từ xa chưa bật.`);
+      }
+    }
+    if (remotePort) await ownerPreview.listen().catch((err) => log(`Không mở được cổng xem thử ${cfg.previewPort}: ${err.message}. Điện thoại chưa xem thử được.`));
   }
-  if (remotePort) await ownerPreview.listen().catch((err) => log(`Không mở được cổng xem thử ${cfg.previewPort}: ${err.message}. Điện thoại chưa xem thử được.`));
+  let remotePort = null;
+  if (parked) pushService.label = office.name;
+  else await openPorts();
   if (!cfg.projectProblem) {
     runner.start();
     scheduler.start();
+    if (!services) telegram?.start();
   }
 
-  let closing = false;
+  /** Lùi ra sau: nhường mọi cổng cho dự án vừa mở, nhân viên vẫn làm tiếp. */
+  async function park() {
+    pushService.label = office.name;
+    await Promise.race([ownerPreview.shutdown(), new Promise((r) => { setTimeout(r, 5000).unref?.(); })]);
+    for (const client of sseClients) client.end();
+    sseClients.clear();
+    await stopListening(server);
+    await stopListening(remoteServer);
+  }
+
+  async function unpark(ports, message = null) {
+    Object.assign(cfg, ports);
+    notice = message;
+    pushService.label = null;
+    await openPorts();
+    runner.schedule();
+  }
+
   async function close() {
     if (closing) return;
     closing = true;
+    if (!services) {
+      telegram?.stop();
+      gmail.cancel();
+    }
+    unwatch?.();
     // Chờ các tiến trình con thoát và ghi xong trạng thái trước khi đóng cơ sở dữ liệu.
     scheduler.stop();
     await runner.shutdown();
-    await Promise.race([ownerPreview.shutdown(), new Promise((r) => { setTimeout(r, 5000).unref?.(); })]);
+    await Promise.race([Promise.all([ownerPreview.shutdown(), compare.close(), checkup.close(), deploy.close()]), new Promise((r) => { setTimeout(r, 5000).unref?.(); })]);
     await pushService.stop();
     for (const client of sseClients) client.end();
-    for (const srv of [server, remoteServer]) {
-      if (!srv?.listening) continue;
-      await new Promise((resolve) => {
-        srv.close(() => resolve());
-        srv.closeAllConnections?.();
-      });
-    }
+    for (const srv of [server, remoteServer, agentServer]) await stopListening(srv);
     store.close();
     if (sharedStore !== store) sharedStore.close();
   }
 
-  return { server, remoteServer, runner, store, scheduler, auth, pushService, ownerPreview, port: actualPort, remotePort, url: `http://localhost:${actualPort}`, close, reload };
+  return {
+    server, remoteServer, runner, store, scheduler, auth, pushService, ownerPreview, compare, checkup, deploy, telegram, cfg, office, park, unpark, close, reload,
+    get port() { return actualPort; },
+    get remotePort() { return remotePort; },
+    get url() { return `http://localhost:${actualPort}`; },
+  };
 }

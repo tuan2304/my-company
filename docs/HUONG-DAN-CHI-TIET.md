@@ -266,6 +266,47 @@ Tab **"Báo cáo"** (và `GET /api/report?week=2026-W45`, thêm `&format=md` đ�
 - **Hẹn giờ**: chọn lúc giao việc, hoặc lúc duyệt kế hoạch. Hẹn từ lúc giao thì Giám đốc lập kế hoạch ngay và công ty tự bắt đầu vào giờ đó, không chờ duyệt. Máy phải bật; lỡ giờ thì chạy khi mở lại app.
 - **Việc nhỏ, làm nhanh**: AI chọn một nhân viên hợp việc rồi giao thẳng, không có kế hoạch và lượt duyệt. Việc trông lớn thì công ty hỏi lại bạn.
 
+### Sửa thêm, chỉ hỏi, ý tưởng, gửi file
+
+- **Sửa thêm** ("Chưa ưng chỗ nào?" ở cuối một kết quả): một nhân viên làm ở nhánh tách từ nhánh của kết quả đó; xong thì nhánh gốc được đẩy tới bản mới, nên Xem thử và Đưa vào dự án của việc gốc tự có phần vừa sửa. Mỗi lúc một lần sửa thêm. Kết quả đang bị hoàn tác thì phải đưa lại trước.
+- **Chỉ hỏi**: Giám đốc đọc code rồi trả lời, chỉ có quyền đọc, không tạo nhánh.
+- **Ý tưởng**: danh sách việc để dành của từng dự án, chưa tốn hạn mức. Bấm **Giao** thì lời ý tưởng được chép sang ô giao việc.
+- **Ghi chú**: sổ tay riêng của bạn, chung cho mọi dự án, tự lưu khi viết. Nhân viên không đọc được; bôi đen một đoạn rồi bấm **Giao việc** thì chỉ đoạn đó thành yêu cầu. Xóa nhầm thì bấm **Lấy lại**. Ghi chú không được mã hóa và nằm trong bản sao lưu hằng ngày, nên đừng ghi mật khẩu.
+- **Gmail**: xem hộp thư đến, tìm (dùng được `from:`, `has:attachment`...), đọc thư, giao một thư hoặc đoạn đang bôi đen thành việc. Chỉ xin quyền `gmail.readonly` nên không gửi, xóa hay đánh dấu đã đọc được. Thư hiện bằng chữ thường, không tải ảnh; xem ảnh và file đính kèm bằng **Mở trong Gmail**.
+  - Nối lần đầu làm trên máy tính, theo các bước trong cửa sổ Gmail: tự tạo dự án Google Cloud, bật Gmail API, tạo client loại Desktop app, tải JSON, đăng nhập. Để dự án ở chế độ Testing thì mỗi 7 ngày Google bắt đăng nhập lại một lần.
+  - Khóa nằm trong `data/gmail.json`, không trả ra giao diện và không vào bản sao lưu. Bấm **Ngắt** thì app báo Google thu hồi quyền rồi xóa file.
+  - Công cụ của nhân viên không mở được Gmail, ghi chú hay các khóa này. Nhưng chương trình do nhân viên viết, khi chạy test trên máy bạn, có quyền như mọi chương trình khác của bạn; đó là lý do bài luôn qua Trưởng nhóm duyệt.
+- **Gửi file**: tối đa 5 file, mỗi file 8 MB: PDF, Word (.docx), Excel (.xlsx), txt, md, csv, json. Word và Excel được đổi ra chữ ngay trên máy bạn; hình trong file Word không đọc được.
+
+### Ảnh trước và sau, tự khám web
+
+Cả hai chạy ngầm bằng Edge hoặc Chrome trên máy bạn, không gọi AI. Chúng mở trang ở bản tạm, không có file `.env`, nên trang cần dữ liệu thật có thể không mở được (ảnh trước và sau có nút chụp với dữ liệu thật).
+
+- **Ảnh trước và sau** tự chụp khi một yêu cầu hoặc việc lẻ xong mà có đổi giao diện; so tối đa 6 trang, giữ 4 trang có khác, lưu ở `data/anh-so-sanh`.
+- **Khám web** đi tối đa 25 trang, mỗi tuần một lần lúc không ai làm việc, hoặc bấm **Khám web** trong Ý tưởng. Ý bạn đã xóa thì hai tháng sau mới nhắc lại nếu vẫn còn.
+
+### Đưa web lên mạng
+
+Chọn nơi đặt web một lần trên máy tính (menu **Dự án → Đưa web lên mạng**). Công ty chạy đúng lệnh bạn đã chọn, trong thư mục dự án, với bản đang có ở đó kể cả phần chưa commit, và chỉ khi bạn bấm. Điện thoại bấm được nhưng không đổi được lệnh. Nhân viên không có đường nào chạm tới nút này.
+
+### Telegram
+
+Bot là của riêng bạn, tạo ở @BotFather. Mã bot nằm trong `data/telegram.json`, không hiện lại trên giao diện và không nằm trong bản sao lưu. Bot chỉ nghe cuộc trò chuyện riêng đã nhắn đúng mã ghép (dùng 15 phút, sai 5 lần thì hủy). Tin nhắn đi qua máy chủ của Telegram, nên đừng gửi mật khẩu qua đó. Máy tính tắt thì tin chờ, mở lại là xử lý.
+
+### Nhớ ý bạn, chừa hạn mức, sao lưu
+
+- **Nhớ ý bạn** (Cài đặt): tối đa 40 điều, đưa vào lời dặn của mọi vai ở mọi dự án. Khi bạn chê hoặc dặn sửa, công ty hỏi Haiku xem đó có phải sở thích lâu dài không rồi mới nhớ; tắt được, và quên được từng điều.
+- **Chừa hạn mức**: tới mức bạn đặt thì không nhận việc mới bằng Claude tới khi khung đó hồi. Số đo gồm cả phần bạn tự dùng, và chỉ cập nhật khi nhân viên chạy.
+- **Sao lưu**: mỗi ngày một bản, giữ 7 bản, mặc định ở `My Company sao luu` trong thư mục tài khoản Windows. Gồm cơ sở dữ liệu của mọi dự án, thư mục `local` và cài đặt; không gồm PIN, mã Telegram và code. Khôi phục: tắt công ty rồi chép `data` và `local` trong bản sao đè lên thư mục công ty.
+
+### Nhiều dự án cùng chạy
+
+Mở dự án khác lúc đang có việc thì dự án cũ lùi ra sau và làm tiếp; hết việc và không còn gì chờ bạn duyệt thì tự đóng. Tối đa 5 dự án ở phía sau. Tất cả dùng chung trần số người làm cùng lúc và hạn mức; **Dừng hết** và **Tạm dừng** có tác dụng với mọi dự án.
+
+### Cấp của nhân viên, văn phòng theo mùa
+
+Cấp tính từ việc đã xong ở mọi dự án: bài đạt ngay lần đầu 2 điểm (việc khó 3), bài từng bị trả lại 1 điểm, lượt của Trưởng nhóm và Giám đốc 1 điểm. Chỉ để vui, không ảnh hưởng việc giao cho ai. Trang trí theo mùa đổi ở menu **Hiển thị**.
+
 ### Dùng từ xa bằng điện thoại (Tailscale + PIN)
 
 Mặc định công ty chỉ nghe ở `127.0.0.1` nên chỉ trình duyệt trên chính máy này vào được. Muốn duyệt kế hoạch hoặc xem tiến độ từ điện thoại, dùng **Tailscale** (mạng riêng, HTTPS có sẵn). Từ xa có thể duyệt việc rồi chạy mã trên máy bạn, nên có hai lớp chắn: chỉ thiết bị trong mạng Tailscale của bạn tới được, và phải nhập **PIN**.

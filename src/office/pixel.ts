@@ -5,6 +5,7 @@ import type { OfficeScene, SceneDebug, SceneOptions } from './scene-types';
 import type { Action, Actor, OfficeSim } from './sim';
 import { bubbleOf, formatCountdown, IDLE_VIEW, lampOf, type Lamp } from './status';
 import * as S from './sprites';
+import { dressDoor, dressTree, falling, GRASS, twinkle } from './festive';
 import { clearCharacterCache, drawPerson, headTop, type Arms } from './characters';
 import { CHAIR_COLORS, chairTop, deskTop, disc, drawDecor, drawFurniture, ellipse, rect, type G } from './topdown';
 
@@ -98,6 +99,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   const motion = !options.reducedMotion;
   const night = options.dark;
   const { walls } = layout;
+  const season = options.season ?? null;
 
   // ---------- Khung thế giới: tòa nhà, vỉa hè và con đường phía trước ----------
   // Khung có tòa nhà. Ngoài khung là các ô cảnh lặp vô tận (outside), nên thu nhỏ hay kéo đi đâu cũng kín.
@@ -141,8 +143,9 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   const SW = 1.6; // vỉa hè
   const roadZ0 = walls.maxZ + SW + 0.6;
   const ROAD_H = 4.4;
+  const lawn = (season && GRASS[season]?.[night ? 1 : 0]) ?? (night ? '#2f6a4a' : '#7cc47f');
   let pen: G = wg; // canvas đang vẽ: khung có tòa nhà, rồi tới các ô cảnh bên ngoài
-  const grass = () => fill(pen, S.floorTile('grass', night ? '#2f6a4a' : '#7cc47f'), 0, 0, baseW, baseH);
+  const grass = () => fill(pen, S.floorTile('grass', lawn), 0, 0, baseW, baseH);
   const road = () => {
     fill(pen, S.floorTile('asphalt', '#5d586d'), 0, by(roadZ0), baseW, ROAD_H * U);
     rect(pen, '#2a2540', 0, by(roadZ0) - 1, baseW, 1);
@@ -177,6 +180,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     disc(pen, '#2f7a47', x, y, r + 1);
     [[0, 0, r], [-r * 0.45, -r * 0.3, r * 0.65], [r * 0.4, r * 0.25, r * 0.6]].forEach(([dx, dy, rr], i) => disc(pen, greens[(seed + i) % greens.length], x + dx, y + dy, rr));
     disc(pen, '#a6e6b8', x - r * 0.3, y - r * 0.35, Math.max(r * 0.25, 1));
+    dressTree(pen, season, x, y, r, seed);
   };
   let seed = 0;
   for (let x = walls.minX - 1; x <= walls.maxX + 1; x += 4.6) tree(bx(x), by(walls.minZ - 2.6), 9 + (seed % 3), seed++);
@@ -368,6 +372,9 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     drawDecor(wg, d, bx(d.x), by(d.z));
   }
 
+  const stage = { layout, bx, by };
+  dressDoor(wg, season, stage);
+
   // =============================== Trạng thái ===============================
   interface Visual {
     actor: Actor;
@@ -377,7 +384,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   const visuals: Visual[] = sim.actors.map((actor) => {
     const spot = actor.spot;
     const shirt = hexOf(TEAM_COLORS[spot.colorIndex % TEAM_COLORS.length]);
-    return { actor, look: lookFor(spot.name, shirt, { crown: spot.isLead, director: spot.isDirector }), bubbleText: bubbleOf(actor.view) };
+    return { actor, look: { ...lookFor(spot.name, shirt, { crown: spot.isLead, director: spot.isDirector }), hat: season === 'noel' || season === 'tet' ? season : null }, bubbleText: bubbleOf(actor.view) };
   });
   const ownerLook = lookFor('Chủ', '#f2c14e', { crown: true, director: false });
   const hasOwner = layout.floor === 0 && layout.rooms.some((r) => r.id === 'owner');
@@ -578,6 +585,8 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       for (const o of layout.furniture) if (o.kind === 'lamp') lights.push({ x: bx(o.x), y: by(o.z), r: 18, a: 0.5 });
     }
 
+    twinkle(bg, season, stage, t, (x, y) => { if (night) lights.push({ x, y, r: 9, a: 0.55 }); });
+
     // Chủ ngồi ở bàn Chủ (tầng 1)
     if (hasOwner) {
       drawPerson(bg, { look: ownerLook, heading: 0, arms: Math.floor(t * 6) % 2 === 0 ? 'typeA' : 'typeB', walking: false, seated: true, t, chair: '#f2c14e' }, bx(layout.owner.x), by(layout.owner.z));
@@ -671,7 +680,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     }
     const g = dctx;
     g.imageSmoothingEnabled = false;
-    g.fillStyle = night ? '#1f3a2c' : '#7cc47f';
+    g.fillStyle = night ? '#1f3a2c' : lawn;
     g.fillRect(0, 0, display.width, display.height);
     const s = cam.scale * dpr;
     const ox = display.width / 2 - cam.cx * s;
@@ -704,6 +713,8 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
         g.imageSmoothingEnabled = false;
       }
     }
+
+    falling(g, season, motion ? t : 0, s, { x: ox + (bx(walls.minX) - 3) * s, y: oy + (by(walls.minZ) - 3) * s, w: ((walls.maxX - walls.minX) * U + 6) * s, h: ((walls.maxZ - walls.minZ) * U + 6) * s });
 
     // ---- Nhãn (vẽ ở độ phân giải màn hình cho chữ sắc nét) ----
     const font = `600 ${Math.round(11 * dpr)}px ${UI_FONT}`;
@@ -890,6 +901,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     last = ts;
     busy = sim.step(ts, Date.now());
     nextWake = sim.nextWake;
+    if (motion && (season === 'noel' || season === 'mua' || season === 'tet')) nextWake = Math.min(nextWake, ts + 85); // tuyết, mưa rơi đều, 12 hình một giây là đủ
     // các mảnh giấy trên bảng trắng hiện dần khi Giám đốc đứng ở đó
     const atBoard = sim.actors.filter((a) => a.place === 'whiteboard' && !a.walking);
     if (atBoard.length > 0) {
@@ -966,6 +978,10 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       const dist = Math.hypot(a.x - b.x, a.z - b.z);
       papers.push({ from: a, to: b, t0: performance.now(), dur: Math.min(Math.max((dist / 6) * 1000, 1100), 3200), arc: 0.8 + dist * 0.05, kind: flow.kind });
       wake();
+    },
+    setRanks(ranks) {
+      for (const v of visuals) v.look = { ...v.look, rank: ranks[v.actor.spot.name] ?? 1 };
+      invalidate();
     },
     select(name) {
       selected = name;

@@ -196,6 +196,7 @@ export default function ProjectsPanel({ projects, canAdd, picking, onPicking, er
               <Folder size={40} project />
               <div className="project-text">
                 <strong>{p.name}</strong>
+                {p.behind && <span className="project-behind">{p.behind.running ? `${p.behind.running} người đang làm tiếp ở phía sau` : p.behind.queued ? `${p.behind.queued} việc đang chờ tới lượt` : 'Đang chờ bạn duyệt'}{p.behind.needs > 0 && p.behind.running > 0 ? `, ${p.behind.needs} việc cần bạn` : ''}</span>}
                 <span title={p.root}>{p.missing ? `Không thấy thư mục: ${p.root}` : p.root}</span>
               </div>
               {asking !== p.id && (p.current
@@ -218,7 +219,7 @@ export default function ProjectsPanel({ projects, canAdd, picking, onPicking, er
       ) : (
         <p className="muted">Muốn thêm thư mục mới, hãy làm trên máy tính đang chạy công ty.</p>
       )}
-      {projects && projects.length > 0 && <p className="muted projects-note">Mỗi dự án có công việc, tin nhắn và báo cáo riêng. Việc đang chờ ở dự án cũ được giữ nguyên, mở lại là làm tiếp. Bỏ một dự án thì thư mục và việc cũ vẫn còn, thêm lại là thấy.</p>}
+      {projects && projects.length > 0 && <p className="muted projects-note">Mỗi dự án có công việc, tin nhắn và báo cáo riêng. Mở dự án khác thì dự án cũ vẫn làm tiếp ở phía sau cho xong. Bỏ một dự án thì thư mục và việc cũ vẫn còn, thêm lại là thấy.</p>}
     </div>
   );
 }

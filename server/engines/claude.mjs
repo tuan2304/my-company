@@ -86,13 +86,14 @@ export function buildClaudeArgs({ task, role, project, systemFile, pluginDir, re
 }
 
 /** Tham số cho lượt trả lời câu hỏi: chỉ đọc, không công cụ MCP, không Bash. */
-export function buildAnswerArgs({ model, effort, maxTurns, systemFile, settingsFile, session }) {
+export function buildAnswerArgs({ model, effort, maxTurns, systemFile, settingsFile, session, addDirs = [] }) {
   const args = [
     '-p',
     '--output-format', 'stream-json',
     '--verbose',
     '--model', model,
     '--effort', effort,
+    ...addDirs.flatMap((d) => ['--add-dir', d]),
     '--tools', 'Read,Grep,Glob',
     '--permission-mode', 'default',
     '--max-turns', String(maxTurns),

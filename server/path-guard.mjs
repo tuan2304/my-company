@@ -85,6 +85,9 @@ function secretVerdict(segments) {
   if (/^\.env(\..+)?$/i.test(base) && !ENV_SAFE.test(base)) {
     return { allowed: false, reason: `Không được đọc hay sửa file bí mật ${base}.` };
   }
+  if (segments.at(-2) === 'data' && /^(gmail|telegram|vapid)\.json$/i.test(base)) return { allowed: false, reason: 'Không được đọc khóa của công ty.' };
+  // Kho dữ liệu của chính công ty (lịch sử, ghi chú riêng của chủ), khi dự án đang làm lại là thư mục của công ty.
+  if (/^company\.db(-\w+)?$/i.test(base)) return { allowed: false, reason: 'Không được đụng vào kho dữ liệu của công ty.' };
   if (segments.includes('.git')) {
     return { allowed: false, reason: 'Không được đụng vào thư mục .git.' };
   }

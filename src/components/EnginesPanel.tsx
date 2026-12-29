@@ -112,12 +112,7 @@ export default function EnginesPanel({ engines, now, onChange, onRecheck }: Prop
           </>
         )}
 
-        {!canLead(engine) && (
-          <p className="muted">
-            AI này làm việc của nhân viên. Trưởng nhóm và Giám đốc luôn dùng AI khác (hiện là Claude).
-            {!engine.capabilities.mcp && ' Nhân viên làm bằng nó cũng chưa hỏi được Trưởng nhóm hay đồng nghiệp.'}
-          </p>
-        )}
+        {!canLead(engine) && <p className="muted">AI này chỉ làm việc của nhân viên, không làm Trưởng nhóm và Giám đốc.</p>}
 
         <div className="engine-actions">
           {engine.linked ? (

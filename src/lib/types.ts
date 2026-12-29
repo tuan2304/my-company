@@ -74,6 +74,8 @@ export interface ProjectEntry {
   root: string;
   current: boolean;
   missing: boolean;
+  /** Dự án đang làm tiếp ở phía sau (không phải dự án đang mở). */
+  behind?: { running: number; queued: number; needs: number } | null;
 }
 
 export interface FolderListing {
@@ -204,6 +206,8 @@ export interface Task {
   est_cost_usd: number;
   resume_at: number | null;
   images?: string | null;
+  /** Việc sửa thêm cho một kết quả đã có: JSON { kind, id }. */
+  follow_of?: string | null;
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
@@ -285,6 +289,114 @@ export interface CompanyEngine {
   blockedUntil: number;
 }
 
+export interface ComparePage {
+  route: string;
+  isNew: boolean;
+  desktop?: { before: string | null; after: string };
+  mobile?: { before: string | null; after: string };
+}
+export interface CompareInfo {
+  possible: boolean;
+  state: 'none' | 'running' | 'ready' | 'failed';
+  pages: ComparePage[];
+  old?: boolean;
+  error?: string | null;
+  blocked?: number;
+  at?: number;
+}
+export interface CheckupInfo {
+  possible: boolean;
+  running: boolean;
+  last: { at: number; pages?: number; found?: number; added?: number; needData?: number; error?: string } | null;
+}
+export interface DeployInfo {
+  config: { target: string; command: string | null; url: string | null } | null;
+  guess: { target: string; command: string } | null;
+  presets: Record<string, { label: string; command: string | null; login: string | null }>;
+  branch: string | null;
+  commit: string | null;
+  dirty: number;
+  state: 'none' | 'running' | 'done' | 'failed';
+  output: string;
+  finishedAt: number | null;
+  note: string | null;
+  link: string | null;
+  local: boolean;
+}
+export interface TelegramInfo {
+  on: boolean;
+  bot: string | null;
+  paired: boolean;
+  who: string | null;
+  code: string | null;
+  problem: string | null;
+  local: boolean;
+}
+export interface PersonRank {
+  points: number;
+  done: number;
+  level: number;
+  title: string;
+  from: number;
+  next: number | null;
+  badges: { id: string; label: string; note: string }[];
+}
+export interface CapHit {
+  window: string;
+  used: number;
+  limit: number;
+  resetsAt: number;
+}
+export interface GmailInfo {
+  ready: boolean;
+  on: boolean;
+  email: string | null;
+  waiting: boolean;
+  problem: string | null;
+  local: boolean;
+}
+
+export interface Mail {
+  id: string;
+  from: string;
+  subject: string;
+  snippet: string;
+  at: number;
+  unread: boolean;
+}
+
+export interface MailDetail extends Mail {
+  to: string;
+  text: string;
+  files: { name: string; size: number }[];
+  link: string;
+}
+
+export interface Note {
+  id: number;
+  text: string;
+  pinned: 0 | 1;
+  rev: number;
+  updated_at: number;
+}
+
+export interface Idea {
+  id: number;
+  text: string;
+  detail: string | null;
+  source: 'owner' | 'check';
+  created_at: number;
+}
+export interface CompanySettings {
+  memory: { id: number; text: string; auto: boolean; at: number }[];
+  learn: boolean;
+  cap: { five_hour: number | null; seven_day: number | null };
+  backup: { on: boolean; dir: string | null; last: number | null; error: string | null; sameDrive: boolean };
+  compare: boolean;
+  check: { weekly: boolean };
+  /** Đang mở trên chính máy tính chạy công ty (một số mục chỉ đổi được ở đó). */
+  local: boolean;
+}
 export interface CompanyState {
   engines?: CompanyEngine[];
   maxConcurrent: number;
@@ -294,6 +406,8 @@ export interface CompanyState {
   pauseReason: string | null;
   manualPause: boolean;
   rateLimit: RateLimit | null;
+  /** Mức trần bạn đặt đang chặn việc mới (null: không). */
+  cap?: CapHit | null;
   /** Tự chuyển việc lỗi và xung đột gộp nhánh cho Team Kỹ thuật. */
   techAuto?: boolean;
 }

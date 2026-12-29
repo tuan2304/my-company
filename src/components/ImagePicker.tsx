@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type PointerEvent } from 'react';
 import { Icon } from './ui';
 
 export const MAX_IMAGES = 5;
@@ -30,14 +30,50 @@ export async function shrink(file: Blob): Promise<string> {
   }
 }
 
-interface Props {
-  images: string[];
-  onChange: (images: string[]) => void;
-  onAdd: (files: Iterable<File>) => void;
+const MAX_DOCS = 5;
+const MAX_DOC_BYTES = 8 * 1024 * 1024;
+const DOC_TYPES = '.pdf,.docx,.xlsx,.txt,.md,.csv,.json';
+const isDoc = (name: string) => DOC_TYPES.split(',').some((ext) => name.toLowerCase().endsWith(ext));
+
+const dataUrl = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result));
+  reader.onerror = () => reject(new Error(`Không đọc được "${file.name}".`));
+  reader.readAsDataURL(file);
+});
+
+/** Ảnh và tài liệu gửi kèm một lời nhắn: dùng ở ô giao việc và ô Sửa thêm. */
+export function useAttachments() {
+  const [images, setImages] = useState<string[]>([]);
+  const [docs, setDocs] = useState<{ name: string; data: string }[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  async function add(list: Iterable<File>) {
+    setError(null);
+    const files = [...list];
+    try {
+      const strange = files.find((f) => !f.type.startsWith('image/') && !isDoc(f.name));
+      if (strange) throw new Error(`Chưa nhận loại file "${strange.name}". Gửi được ảnh, PDF, Word (.docx), Excel (.xlsx), txt, csv.`);
+      const heavy = files.find((f) => !f.type.startsWith('image/') && f.size > MAX_DOC_BYTES);
+      if (heavy) throw new Error(`File "${heavy.name}" quá lớn (tối đa 8 MB).`);
+      const pictures = await Promise.all(files.filter((f) => f.type.startsWith('image/')).slice(0, MAX_IMAGES).map(shrink));
+      const papers = await Promise.all(files.filter((f) => !f.type.startsWith('image/')).slice(0, MAX_DOCS).map(async (f) => ({ name: f.name, data: await dataUrl(f) })));
+      setImages((prev) => [...prev, ...pictures].slice(0, MAX_IMAGES));
+      setDocs((prev) => [...prev, ...papers].slice(0, MAX_DOCS));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không đọc được file.');
+    }
+  }
+  return {
+    images, docs, error, add, setImages, setDocs,
+    clear: () => { setImages([]); setDocs([]); setError(null); },
+    onPaste: (e: ClipboardEvent) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void add(files); } },
+  };
 }
 
-/** Hàng ảnh dưới ô mô tả: thêm ảnh, bấm vào ảnh để khoanh chỗ cần sửa, bấm x để bỏ. */
-export default function ImagePicker({ images, onChange, onAdd }: Props) {
+/** Hàng gửi kèm dưới ô mô tả: thêm ảnh hoặc file, bấm vào ảnh để khoanh chỗ cần sửa, bấm x để bỏ. */
+export default function AttachPicker({ attach }: { attach: ReturnType<typeof useAttachments> }) {
+  const { images, setImages: onChange, docs, setDocs, add } = attach;
   const input = useRef<HTMLInputElement>(null);
   const [marking, setMarking] = useState<number | null>(null);
 
@@ -61,10 +97,16 @@ export default function ImagePicker({ images, onChange, onAdd }: Props) {
           <button type="button" className="shot-drop" aria-label={`Bỏ ảnh ${i + 1}`} onClick={() => onChange(images.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button>
         </span>
       ))}
-      {images.length < MAX_IMAGES && (
-        <button type="button" className="shot-add" onClick={() => input.current?.click()}><Icon name="plus" size={16} /> Thêm ảnh</button>
+      {docs.map((d, i) => (
+        <span key={`${i}:${d.name}`} className="sent-file">
+          <Icon name="folder" size={15} /> <span>{d.name}</span>
+          <button type="button" className="icon-btn" aria-label={`Bỏ file ${d.name}`} onClick={() => setDocs(docs.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button>
+        </span>
+      ))}
+      {(images.length < MAX_IMAGES || docs.length < MAX_DOCS) && (
+        <button type="button" className="shot-add" onClick={() => input.current?.click()}><Icon name="plus" size={16} /> Thêm ảnh hoặc file</button>
       )}
-      <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => { onAdd([...(e.target.files ?? [])]); e.target.value = ''; }} />
+      <input ref={input} type="file" accept={`image/*,${DOC_TYPES}`} multiple hidden onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ''; }} />
     </div>
   );
 }
@@ -133,12 +175,12 @@ function Marker({ src, onDone }: { src: string; onDone: (next: string | null) =>
   );
 }
 
-/** Ảnh bạn đã gửi kèm một việc, xem lại ở trang chi tiết. */
+/** Ảnh và file bạn đã gửi kèm một việc, xem lại ở trang chi tiết. */
 export function SentImages({ images }: { images: string | null | undefined }) {
   if (!images) return null;
-  let sent: { dir: string; files: string[] };
+  let sent: { dir: string; files: string[]; docs?: { name: string }[] };
   try {
-    sent = JSON.parse(images) as { dir: string; files: string[] };
+    sent = JSON.parse(images) as typeof sent;
   } catch {
     return null;
   }
@@ -150,6 +192,7 @@ export function SentImages({ images }: { images: string | null | undefined }) {
           <img src={`/api/images/${sent.dir}/${f}`} alt={`Ảnh bạn gửi ${i + 1}`} />
         </a>
       ))}
+      {sent.docs?.map((d) => <span key={d.name} className="sent-file"><Icon name="folder" size={15} /> <span>{d.name}</span></span>)}
     </div>
   );
 }

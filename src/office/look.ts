@@ -9,6 +9,9 @@ export interface Look {
   crown: boolean;
   tie: boolean;
   glasses: boolean;
+  /** Cấp của nhân viên (1 tới 6): lên cấp thì trang phục đẹp hơn. */
+  rank: number;
+  hat: 'noel' | 'tet' | null;
 }
 
 const SKIN = ['#f6d3b3', '#e8b58f', '#c98e63', '#8d5a3b', '#fbe0c8'];
@@ -26,6 +29,8 @@ export function lookFor(name: string, shirt: string, opts: { crown: boolean; dir
     crown: opts.crown,
     tie: opts.director,
     glasses: (h >> 9) % 4 === 0,
+    rank: 1,
+    hat: null,
   };
 }
 

@@ -162,11 +162,21 @@ CREATE TABLE IF NOT EXISTS integrations (
   merged_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS integrations_ref ON integrations (kind, ref_id);
+CREATE TABLE IF NOT EXISTS ideas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  detail TEXT,
+  source TEXT NOT NULL DEFAULT 'owner',
+  mark TEXT,
+  created_at INTEGER NOT NULL
+);
 `;
 
 // Cột thêm sau này: chạy ALTER TABLE nếu cơ sở dữ liệu cũ chưa có.
 const EXTRA_COLUMNS = [
   ['images', 'TEXT'],
+  // Việc "sửa thêm" cho một kết quả đã có: JSON { kind, id } của việc gốc (followup.mjs).
+  ['follow_of', 'TEXT'],
   ['level', "TEXT NOT NULL DEFAULT 'normal'"],
   ['level_source', "TEXT NOT NULL DEFAULT 'user'"],
   ['level_reason', 'TEXT'],
@@ -286,7 +296,7 @@ const TASK_COLUMNS = new Set([
   'title', 'level', 'level_source', 'level_reason', 'escalations', 'revisions', 'review_feedback', 'files', 'verdict', 'epic_id',
   'failure_code', 'owner_guidance', 'recoveries', 'auto_retries', 'ask_owner_id', 'engine', 'handoff_from',
   'auto_continues', 'partial', 'reassigns', 'system_note', 'start_from', 'scope_drift', 'member', 'role',
-  'tech_from', 'tech_handoffs', 'merge_fix', 'denied_continues', 'images',
+  'tech_from', 'tech_handoffs', 'merge_fix', 'denied_continues', 'images', 'follow_of',
   'status', 'model', 'effort', 'session_id', 'worktree', 'branch', 'base_commit', 'attempts', 'result',
   'error', 'changed_files', 'turns', 'duration_ms', 'input_tokens', 'output_tokens', 'cache_read_tokens',
   'cache_creation_tokens', 'est_cost_usd', 'resume_at', 'started_at', 'finished_at',
@@ -579,6 +589,35 @@ export class Store {
 
   markUndone(id, commit) {
     this.db.prepare('UPDATE integrations SET undo_commit = ? WHERE id = ?').run(commit, id);
+  }
+
+  followTasks(followOf) {
+    return this.db.prepare('SELECT * FROM tasks WHERE follow_of = ? ORDER BY id ASC').all(followOf);
+  }
+
+  // ---- Danh sách ý tưởng (việc để dành). `source`: owner (bạn ghi) hoặc check (công ty tự khám web thấy). ----
+
+  listIdeas() {
+    return this.db.prepare("SELECT * FROM ideas WHERE source != 'hidden' ORDER BY id DESC LIMIT 300").all();
+  }
+
+  /** `mark` để lần khám sau không thêm trùng một ý, kể cả ý chủ đã xóa trong vòng hai tháng. */
+  addIdea({ text, detail = null, source = 'owner', mark = null, now = Date.now() }) {
+    if (mark) {
+      this.db.prepare("DELETE FROM ideas WHERE mark = ? AND source = 'hidden' AND created_at < ?").run(mark, now - 60 * 24 * 3600_000);
+      if (this.db.prepare('SELECT 1 FROM ideas WHERE mark = ?').get(mark)) return null;
+    }
+    const info = this.db.prepare('INSERT INTO ideas (text, detail, source, mark, created_at) VALUES (?, ?, ?, ?, ?)').run(text, detail, source, mark, now);
+    return this.db.prepare('SELECT * FROM ideas WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  editIdea(id, text) {
+    this.db.prepare('UPDATE ideas SET text = ? WHERE id = ?').run(text, id);
+  }
+
+  dropIdea(id, now = Date.now()) {
+    this.db.prepare("UPDATE ideas SET source = 'hidden', text = '', detail = NULL, created_at = ? WHERE id = ? AND mark IS NOT NULL").run(now, id);
+    this.db.prepare('DELETE FROM ideas WHERE id = ? AND mark IS NULL').run(id);
   }
 
   /** Dữ liệu để ước tính hạn mức (estimate.mjs). */

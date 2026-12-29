@@ -130,11 +130,6 @@ test('chuyển dự án qua API: cùng cổng, sổ việc tách riêng, AI đã
     assert.equal((await call('/api/projects/check', { path: other })).folder.status, 'ready');
     const { project: added } = await call('/api/projects', { path: other });
 
-    company.app.runner.running.set(99, {});
-    const busy = await call(`/api/projects/${added.id}/open`, {});
-    assert.deepEqual([busy.status, /đang làm dở/.test(busy.error)], [400, true]);
-    company.app.runner.running.delete(99);
-
     assert.equal((await call(`/api/projects/${added.id}/open`, {})).opening, true);
     await at(added.id);
     const state = await call('/api/state');

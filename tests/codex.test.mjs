@@ -70,6 +70,10 @@ test('codex-guard: apply_patch chỉ trong thư mục của team; lượt chỉ 
     assert.equal(r.sh('cat src/a.ts'), true);
     assert.equal(r.sh('npm test'), false);
     assert.equal(r.patch('src/a.ts'), false);
+    const v = guard(root, { mode: 'readonly', allow: [], checks: ['npm test'] });
+    for (const c of ['npm test', 'npm test -- a.test.js | tail -5', 'cat src/a.ts']) assert.equal(v.sh(c), true, c);
+    for (const c of ['npm testx', 'npm install x', 'npm test > src/a.ts', 'npm test && rm src/a.ts', 'cat .env', 'git checkout src/a.ts']) assert.equal(v.sh(c), false, c);
+    assert.equal(v.patch('src/a.ts'), false);
   } finally {
     removeDir(root);
   }
@@ -217,12 +221,12 @@ test('Runner + codex: gói không có model thì tự chạy lại bằng model 
   assert.deepEqual(ctx.calls().map((c) => c.model), ['gpt-6.2-sol', 'gpt-6.1-sol']);
 }));
 
-test('Runner: Codex hết hạn mức thì việc chuyển sang Claude làm tiếp; Trưởng nhóm không bao giờ chạy bằng Codex', () => withRunner({ FAKE_CODEX_SCENARIO: 'quota' }, ['codex', 'claude'], async (ctx) => {
+test('Runner: Codex hết hạn mức thì việc chuyển sang Claude làm tiếp', () => withRunner({ FAKE_CODEX_SCENARIO: 'quota' }, ['codex', 'claude'], async (ctx) => {
   const { id } = await ctx.runner.submit(job);
   const task = await ctx.until(id, 'done');
   assert.equal(task.engine, 'claude');
   assert.match(ctx.events(id), /Hết hạn mức Codex \(ChatGPT\) \(hồi lúc .*Chuyển việc sang Claude Code/);
-  assert.equal(ctx.runner.engineCanRun(codexEngine, { kind: 'plan' }), false);
+  assert.equal(ctx.runner.engineCanRun(codexEngine, { kind: 'plan' }), true);
   assert.equal(ctx.runner.engineCanRun(codexEngine, { kind: 'answer' }), true);
 }));
 

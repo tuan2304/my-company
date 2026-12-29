@@ -324,7 +324,7 @@ export class Previews {
     this.swept = true;
     if (!fs.existsSync(this.root)) return;
     for (const name of fs.readdirSync(this.root)) {
-      if (/^t(\d+|chu)(\.json)?$/.test(name)) {
+      if (/^t(\d+|chu|anhtruoc|anhsau|kham)(\.json)?$/.test(name)) {
         try {
           fs.rmSync(path.join(this.root, name), { recursive: true, force: true });
         } catch { /* còn chương trình giữ file: để lần sau */ }

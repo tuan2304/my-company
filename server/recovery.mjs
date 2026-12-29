@@ -3,6 +3,7 @@ import { diagnose } from './diagnose.mjs';
 import { epicJobRescueBlock } from './epics.mjs';
 import { UserError } from './errors.mjs';
 import { maskSecrets } from './guard.mjs';
+import { landFollowUp } from './followup.mjs';
 import { JOB_TERMINAL } from './jobs.mjs';
 import { nextTier } from './triage.mjs';
 import { branchDiff, branchExists, git, removeWorktreeKeepBranch } from './worktree.mjs';
@@ -172,6 +173,8 @@ async function apply(runner, current, { action, note }) {
         /* không đọc được danh sách file: vẫn nhận bài */
       }
       const submitted = Boolean(current.job_id);
+      const problem = current.follow_of ? await landFollowUp(runner, current) : null;
+      if (problem) throw new UserError(problem);
       runner.update(id, {
         ...reset, status: submitted ? 'submitted' : 'done', finished_at: Date.now(),
         changed_files: JSON.stringify(files),

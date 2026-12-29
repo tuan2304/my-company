@@ -6,8 +6,9 @@ import path from 'node:path';
 import { parseEnv } from 'node:util';
 import { UserError } from './errors.mjs';
 import { detectPreview } from './preview.mjs';
+import { discardSite, startSite } from './site.mjs';
 import { ensureServed } from './tailscale.mjs';
-import { git, gitResult } from './worktree.mjs';
+import { git } from './worktree.mjs';
 
 /**
  * Nút "Xem thử" của chủ: chạy trang web từ nhánh công ty vừa làm, trước khi đưa vào dự án. Mỗi lúc một bản.
@@ -92,23 +93,9 @@ export class OwnerPreview {
 
   async start(run, branch) {
     const root = this.cfg.projectRoot;
-    const source = path.join(this.previews.root, 'nguon-chu');
-    const drop = async () => {
-      await gitResult(root, ['worktree', 'remove', '--force', source]);
-      await fs.promises.rm(source, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {});
-      await gitResult(root, ['worktree', 'prune']);
-    };
-    let entry;
-    try {
-      await drop();
-      fs.mkdirSync(this.previews.root, { recursive: true });
-      await git(root, ['worktree', 'add', '--detach', '--force', source, branch]);
-      entry = await this.previews.startServer({ id: ID }, source, { secrets: run.secrets ? projectSecrets(root) : null });
-    } finally {
-      await drop();
-    }
+    const entry = await startSite({ previews: this.previews, projectRoot: root, id: ID, ref: branch, secrets: run.secrets ? projectSecrets(root) : null });
     if (this.current !== run) {
-      await this.discard(entry);
+      await discardSite(this.previews, entry);
       return;
     }
     run.entry = entry;
@@ -123,12 +110,6 @@ export class OwnerPreview {
   async openForPhone() {
     const problem = await this.serve({ httpsPort: PREVIEW_HTTPS_PORT, localPort: this.gatewayPort });
     return problem ? `Chưa mở được bản xem thử cho điện thoại (${problem.replace(/\.$/, '')}). Trên máy tính, chạy lại Cai-dien-thoai.cmd một lần rồi thử lại.` : null;
-  }
-
-  async discard(entry) {
-    await this.previews.stopEntry(entry);
-    await fs.promises.rm(entry.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => {});
-    await fs.promises.rm(`${entry.dir}.json`, { force: true }).catch(() => {});
   }
 
   async close() {

@@ -8,6 +8,7 @@ import type { Job, Task } from '@/lib/types';
 import { CHILD_PHASE_LABEL, splitByPhase, taskPhase } from '@/lib/work-groups';
 import Doc from './Doc';
 import ContestPanel from './ContestPanel';
+import FollowUp from './FollowUp';
 import IntegratePanel from './IntegratePanel';
 
 interface Props {
@@ -18,6 +19,8 @@ interface Props {
   onStop: (id: number) => void;
   /** Cho Trưởng nhóm lập kế hoạch lại (việc lớn lỗi mà chưa có việc con nào). */
   onReplan: (id: number) => void;
+  follows: Task[];
+  onOpenTask: (id: number) => void;
 }
 
 function parseList(value: string | null): string[] {
@@ -56,7 +59,7 @@ function TaskRow({ task, selected, onSelect }: { task: Task; selected: boolean; 
   );
 }
 
-export default function JobDetail({ job, tasks, selectedTaskId, onSelectTask, onStop, onReplan }: Props) {
+export default function JobDetail({ job, tasks, selectedTaskId, onSelectTask, onStop, onReplan, follows, onOpenTask }: Props) {
   const plan = tasks.filter((t) => t.kind === 'plan');
   const planner = plan.at(-1);
   const level = levelLine(planner);
@@ -118,7 +121,10 @@ export default function JobDetail({ job, tasks, selectedTaskId, onSelectTask, on
       {job.contest && (job.status === 'awaiting_choice' || job.status === 'done') && <ContestPanel key={`${job.id}:${job.status}`} jobId={job.id} />}
       {(job.status === 'done' || job.status === 'attention') && !!job.merge_branch && !job.contest && (
         // Việc lớn trong một yêu cầu: máy chủ chỉ cho đưa riêng khi yêu cầu đã đóng; chưa đủ điều kiện thì khối này tự ẩn.
-        <IntegratePanel key={`${job.id}:${job.status}:${job.finished_at ?? 0}`} kind="job" id={job.id} />
+        <IntegratePanel key={`${job.id}:${job.status}:${job.finished_at ?? 0}:${follows.filter((t) => t.status === 'done').length}`} kind="job" id={job.id} />
+      )}
+      {(job.status === 'done' || job.status === 'attention') && !!job.merge_branch && job.epic_id === null && (
+        <FollowUp key={job.id} kind="job" id={job.id} follows={follows} onOpen={onOpenTask} />
       )}
       {active && <button type="button" className="danger" onClick={() => onStop(job.id)}>Dừng cả việc lớn</button>}
 

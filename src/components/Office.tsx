@@ -3,11 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { STATUS_LABEL, TASK_KIND_LABEL } from '@/lib/format';
 import { taskModelLabel } from '@/lib/engines';
-import type { EngineInfo, Epic, Job, Task, TeamSummary } from '@/lib/types';
+import { api } from '@/lib/api';
+import type { EngineInfo, Epic, Job, PersonRank, Task, TeamSummary } from '@/lib/types';
 import { diffFlows, type Snapshot } from '@/office/flow';
 import { countByTeam, layoutBuilding } from '@/office/layout';
 import { createPixelScene } from '@/office/pixel';
 import type { OfficeScene } from '@/office/scene-types';
+import { pickSeason, type SeasonChoice } from '@/office/season';
 import { OfficeSim } from '@/office/sim';
 import { useTheme } from '@/lib/theme';
 import ContestPanel from './ContestPanel';
@@ -30,6 +32,8 @@ interface Props {
   now: number;
   /** Thanh bên đang thu gọn: đổi thì cảnh lướt về giữa phần trống. */
   sideMini: boolean;
+  /** Trang trí theo mùa: tự đổi theo ngày, hoặc kiểu bạn chọn. */
+  seasonChoice: SeasonChoice;
   onOpenTask: (id: number) => void;
 }
 
@@ -61,7 +65,7 @@ function chromeInsets() {
   return { top: (bar?.bottom ?? 0) + 10, bottom: dock ? window.innerHeight - dock.top + 10 : 66, left: sidebarSpace() };
 }
 
-export default function Office({ teams, tasks, jobs, epics, lastTool, engines = [], pausedUntil, now, sideMini, onOpenTask }: Props) {
+export default function Office({ teams, tasks, jobs, epics, lastTool, engines = [], pausedUntil, now, sideMini, seasonChoice, onOpenTask }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const previous = useRef<Snapshot | null>(null);
@@ -80,6 +84,15 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
   const floorIndex = Math.min(floor, building.floors.length - 1);
   const layout = building.floors[floorIndex];
   const sim = sims[floorIndex];
+  const quarter = Math.floor(now / 900_000);
+  const season = quarter > 0 ? pickSeason(seasonChoice, new Date(quarter * 900_000)) : null;
+  const [ranks, setRanks] = useState<Record<string, PersonRank>>({});
+  const doneCount = tasks.reduce((n, t) => n + (t.status === 'done' ? 1 : 0), 0);
+  useEffect(() => {
+    let alive = true;
+    api<{ ranks: Record<string, PersonRank> }>('/api/ranks').then((r) => { if (alive) setRanks(r.ranks); }).catch(() => {});
+    return () => { alive = false; };
+  }, [doneCount]);
   const minute = Math.floor(now / 60_000); // đèn lỗi chỉ cần chính xác tới phút, đừng tính lại mỗi giây
   const views = useMemo(
     () => viewOf({ tasks, jobs, epics, lastTool, now: minute * 60_000 + 59_999 }),
@@ -91,7 +104,7 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
-    const office = createPixelScene(host, layout, { dark, reducedMotion, onSelect: setSelected, insets: chromeInsets }, sim);
+    const office = createPixelScene(host, layout, { dark, reducedMotion, onSelect: setSelected, insets: chromeInsets, season }, sim);
     sceneRef.current = office;
     // Cho phép kiểm thử bằng trình duyệt tự động tìm vị trí nhân vật trên màn hình (không phải biến toàn cục).
     (host as HTMLDivElement & { officeApi?: OfficeScene }).officeApi = office;
@@ -99,7 +112,11 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
       office.dispose();
       sceneRef.current = null;
     };
-  }, [layout, sim, reducedMotion, dark]);
+  }, [layout, sim, reducedMotion, dark, season]);
+
+  useEffect(() => {
+    sceneRef.current?.setRanks(Object.fromEntries(Object.entries(ranks).map(([name, r]) => [name, r.level])));
+  }, [ranks, layout, dark, season]);
 
   useEffect(() => {
     sceneRef.current?.refit();
@@ -119,7 +136,7 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
   useEffect(() => {
     for (const s of sims) s.setViews(views);
     sceneRef.current?.setViews(views);
-  }, [views, sims, layout]);
+  }, [views, sims, layout, season]);
 
   useEffect(() => {
     const until = pausedUntil > 0 ? pausedUntil : null;
@@ -129,7 +146,7 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
 
   useEffect(() => {
     sceneRef.current?.setOwnerWaiting(requests.length);
-  }, [requests.length, layout]);
+  }, [requests.length, layout, season]);
 
   useEffect(() => {
     sceneRef.current?.select(selected);
@@ -227,7 +244,7 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
               <li key={item.text}><span className="dot" style={{ background: item.color }} /> {item.text}</li>
             ))}
           </ul>
-          <p className="muted">Vương miện vàng là Trưởng nhóm. Đọc code thì ra thư viện, chạy lệnh thì vào phòng server, Giám đốc lập kế hoạch thì ra bảng trắng. Giấy bay giữa các bàn là việc được giao, nộp, trả lại hoặc cất vào phòng Hồ sơ. Lúc rảnh nhân viên đi pha cà phê, họp đứng, ngắm cửa sổ, đọc sách; có việc là quay về bàn ngay.</p>
+          <p className="muted">Vương miện vàng là Trưởng nhóm. Đọc code thì ra thư viện, chạy lệnh thì vào phòng server, Giám đốc lập kế hoạch thì ra bảng trắng. Giấy bay giữa các bàn là việc được giao, nộp, trả lại hoặc cất vào phòng Hồ sơ. Làm xong nhiều việc tốt thì lên cấp, trang phục đổi theo: khăn, áo khoác, cầu vai vàng, sao, áo choàng. Lúc rảnh nhân viên đi pha cà phê, họp đứng, ngắm cửa sổ, đọc sách; có việc là quay về bàn ngay.</p>
         </aside>
       )}
 
@@ -245,6 +262,7 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
             <span className={`chip ${personLamp === 'working' ? 'status-running' : personLamp === 'failed' ? 'status-failed' : personLamp === 'needs_you' ? 'status-submitted' : ''}`}>{LAMP_TEXT[personLamp]}</span>
             {personView.detail && <span className="muted"> {personView.detail}</span>}
           </p>
+          <RankLine rank={ranks[person.name]} />
           {personView.overload && <p className="muted">Đã chạm trần tải ({personView.queued} việc chờ). Việc mới nên giao cho người khác.</p>}
           {awaitingContest && (
             <p>
@@ -290,6 +308,19 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
           onClose={() => { setContestPinned(null); setContestClosed(contestKey); }}
         />
       )}
+    </div>
+  );
+}
+
+/** Cấp, thanh tiến độ tới cấp sau và huy hiệu. */
+function RankLine({ rank }: { rank: PersonRank | undefined }) {
+  const r = rank ?? { points: 0, done: 0, level: 1, title: 'Mới vào', from: 0, next: 8, badges: [] };
+  const part = r.next === null ? 1 : (r.points - r.from) / (r.next - r.from);
+  return (
+    <div className="rank">
+      <div className="meter-label"><span><strong>Cấp {r.level}</strong> {r.title}</span><span>{r.next === null ? `${r.points} điểm, cấp cao nhất` : `${r.points}/${r.next} điểm`}</span></div>
+      <div className="bar" role="progressbar" aria-label="Tiến độ lên cấp" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)}><div className="fill" style={{ width: `${Math.round(part * 100)}%` }} /></div>
+      {r.badges.length > 0 && <p className="rank-badges">{r.badges.map((b) => <span key={b.id} className="chip" title={b.note}>{b.label}</span>)}</p>}
     </div>
   );
 }

@@ -9,6 +9,8 @@ import { CHILD_PHASE_LABEL, jobPhase, splitByPhase } from '@/lib/work-groups';
 import Doc, { ReportPage } from './Doc';
 import FailurePanel from './FailurePanel';
 import { SentImages } from './ImagePicker';
+import CompareSection from './CompareSection';
+import FollowUp from './FollowUp';
 import IntegratePanel from './IntegratePanel';
 import PreviewSection from './PreviewSection';
 import WhenPicker from './WhenPicker';
@@ -25,6 +27,8 @@ interface Props {
   /** Hẹn giờ chạy kế hoạch; null là bỏ hẹn. */
   onSchedule: (runAt: number | null) => void;
   now: number;
+  follows: Task[];
+  onOpenTask: (id: number) => void;
 }
 
 function parseList(value: string | null): string[] {
@@ -40,7 +44,7 @@ function parseList(value: string | null): string[] {
 /** Các trạng thái mà yêu cầu đã có báo cáo của Giám đốc để đọc. */
 const REPORTED = ['awaiting_result', 'done', 'attention'];
 
-export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, selectedTaskId, onSelectJob, onSelectTask, onAct, onSchedule, now }: Props) {
+export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, selectedTaskId, onSelectJob, onSelectTask, onAct, onSchedule, now, follows, onOpenTask }: Props) {
   const [feedback, setFeedback] = useState('');
   const [clock, setClock] = useState('');
   const active = !['done', 'attention', 'failed', 'stopped', 'rejected'].includes(epic.status);
@@ -56,6 +60,8 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
   const report = reported && epic.final_report
     ? <ReportPage text={epic.final_report} title="Báo cáo kết quả" byline={`Giám đốc ${epic.director} báo cáo${finished}`} verdict={epic.verdict} />
     : null;
+
+  const followUp = epic.merge_branch ? <FollowUp key={epic.id} kind="epic" id={epic.id} follows={follows} onOpen={onOpenTask} /> : null;
 
   return (
     <div className="card detail">
@@ -101,7 +107,9 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
         <section className="gate">
           <h3>Kết quả đang chờ bạn duyệt</h3>
           {report}
+          {epic.merge_branch && <CompareSection kind="epic" id={epic.id} />}
           {epic.merge_branch && <PreviewSection kind="epic" id={epic.id} />}
+          {followUp}
           {epic.merge_branch && (
             <p className="muted">Mã đã ghép nằm ở nhánh <code>{epic.merge_branch}</code> (chưa push). Xem bằng <code>git diff {epic.base_commit?.slice(0, 8) ?? 'main'} {epic.merge_branch}</code>.</p>
           )}
@@ -122,7 +130,8 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
       {epic.status !== 'awaiting_result' && epic.merge_branch && (
         <p>Kết quả ghép của các team nằm ở nhánh <code>{epic.merge_branch}</code> (chưa push).</p>
       )}
-      {epic.status === 'done' && <IntegratePanel key={`${epic.id}:${epic.finished_at ?? 0}`} kind="epic" id={epic.id} />}
+      {epic.status === 'done' && <IntegratePanel key={`${epic.id}:${epic.finished_at ?? 0}:${follows.filter((t) => t.status === 'done').length}`} kind="epic" id={epic.id} />}
+      {['done', 'attention', 'rejected'].includes(epic.status) && followUp}
 
       {active && <button type="button" className="danger" onClick={() => onAct('stop')}>Dừng cả yêu cầu</button>}
 

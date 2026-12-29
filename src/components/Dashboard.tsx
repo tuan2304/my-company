@@ -7,14 +7,20 @@ import { EPIC_STATUS_LABEL, JOB_STATUS_LABEL, liveUsage } from '@/lib/format';
 import { chime, newKeys, notifyMessage, readNotifyMode, readSoundPreference, titleFor, writeNotifyMode, writeSoundPreference, type NotifyMode } from '@/lib/notify';
 import { disableNotifications, enableNotifications, notificationsSupported, resyncPush, showLocalNotification } from '@/lib/push';
 import { ownerRequests } from '@/office/status';
+import { SEASON_CHOICES, type SeasonChoice } from '@/office/season';
 import { setThemeSmoothly, useTheme } from '@/lib/theme';
 import type { AppState, CompanyState, EngineInfo, Epic, Job, ProjectEntry, Task, TaskEvent, TeamSummary } from '@/lib/types';
 import Board from './Board';
 import EpicDetail from './EpicDetail';
 import EnginesPanel from './EnginesPanel';
-import EpicForm from './EpicForm';
+import EpicForm, { DRAFT } from './EpicForm';
 import FeedPanel from './FeedPanel';
+import DeployPanel from './DeployPanel';
+import IdeasPanel from './IdeasPanel';
+import MailPanel from './MailPanel';
+import NotesPanel from './NotesPanel';
 import ProjectsPanel from './ProjectsPanel';
+import SettingsPanel from './SettingsPanel';
 import type { ChatMessage } from '@/lib/chat';
 import JobDetail from './JobDetail';
 import QuotaPanel from './QuotaPanel';
@@ -54,7 +60,7 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : 'Có lỗi xảy ra.';
 }
 
-type WinId = 'projects' | 'work' | 'board' | 'load' | 'schedules' | 'report' | 'usage' | 'engines' | 'feed' | 'add';
+type WinId = 'projects' | 'work' | 'board' | 'load' | 'schedules' | 'report' | 'usage' | 'engines' | 'feed' | 'add' | 'ideas' | 'notes' | 'mail' | 'settings' | 'deploy';
 type EpicAction = 'approve-plan' | 'reject-plan' | 'approve-result' | 'reject-result' | 'stop';
 
 const NO_TEAMS: TeamSummary[] = [];
@@ -70,18 +76,27 @@ const WINDOWS: Record<WinId, { title: string; size: WindowSize }> = {
   usage: { title: 'Mức dùng hạn mức', size: { w: 480, h: 390 } },
   engines: { title: 'Liên kết AI', size: { w: 740, h: 620 } },
   feed: { title: 'Tin nhắn', size: { w: 900, h: 660 } },
-  add: { title: 'Thêm công việc', size: { w: 620, h: 600 } },
+  add: { title: 'Thêm công việc', size: { w: 660, h: 600 } },
+  ideas: { title: 'Ý tưởng', size: { w: 680, h: 560 } },
+  notes: { title: 'Ghi chú', size: { w: 820, h: 580 } },
+  mail: { title: 'Gmail', size: { w: 940, h: 640 } },
+  deploy: { title: 'Đưa lên mạng', size: { w: 580, h: 560 } },
+  settings: { title: 'Cài đặt', size: { w: 640, h: 680 } },
 };
 
 /** Hai nhóm mục trên thanh bên; màn hình hẹp thì tất cả nằm trên dock. */
 const NAV_GROUPS: { title: string; ids: WinId[] }[] = [
-  { title: 'Làm việc', ids: ['work', 'board', 'load', 'schedules'] },
-  { title: 'Theo dõi', ids: ['feed', 'report', 'usage', 'engines'] },
+  { title: 'Làm việc', ids: ['work', 'ideas', 'notes', 'mail', 'board', 'load', 'schedules', 'deploy'] },
+  { title: 'Theo dõi', ids: ['feed', 'report', 'usage', 'engines', 'settings'] },
 ];
 const MINI_KEY = 'my-company.sidebar';
+const SEASON_KEY = 'my-company.season';
 
 const NAV: { id: WinId; label: string; icon: IconName }[] = [
   { id: 'work', label: 'Công việc', icon: 'work' },
+  { id: 'ideas', label: 'Ý tưởng', icon: 'idea' },
+  { id: 'notes', label: 'Ghi chú', icon: 'note' },
+  { id: 'mail', label: 'Gmail', icon: 'mail' },
   { id: 'board', label: 'Kanban', icon: 'board' },
   { id: 'load', label: 'Tải team', icon: 'users' },
   { id: 'schedules', label: 'Mẫu & lịch', icon: 'calendar' },
@@ -89,7 +104,11 @@ const NAV: { id: WinId; label: string; icon: IconName }[] = [
   { id: 'usage', label: 'Mức dùng', icon: 'gauge' },
   { id: 'engines', label: 'Liên kết AI', icon: 'link' },
   { id: 'feed', label: 'Tin nhắn', icon: 'chat' },
+  { id: 'deploy', label: 'Đưa lên mạng', icon: 'globe' },
+  { id: 'settings', label: 'Cài đặt', icon: 'gear' },
 ];
+/** Dock của điện thoại chỉ có hai hàng: các mục ít dùng nằm trong menu trên cùng. */
+const DOCK = NAV.filter((n) => !['board', 'load', 'schedules', 'engines', 'deploy'].includes(n.id));
 
 /** "Th 4, 23/12 02:43" cho góc phải thanh menu. */
 function menuClock(ms: number): string {
@@ -114,6 +133,8 @@ export default function Dashboard() {
   const [projectError, setProjectError] = useState<string | null>(null);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const [needsOpen, setNeedsOpen] = useState(false);
+  // Ý tưởng đang được đưa sang ô giao việc: giao xong thì gỡ khỏi danh sách. `n` để ô giao việc đọc lại bản nháp.
+  const [idea, setIdea] = useState<{ id: number | null; n: number }>({ id: null, n: 0 });
   const [sideMini, setSideMini] = useState(true);
   const compact = useCompact();
   const [stopArmed, setStopArmed] = useState(false);
@@ -159,6 +180,28 @@ export default function Dashboard() {
       window.localStorage.setItem(MINI_KEY, mini ? 'mini' : 'full');
     } catch {
       // trình duyệt chặn lưu trữ: chỉ không nhớ được lựa chọn
+    }
+  };
+
+  // Trang trí theo mùa: nhớ trên máy này.
+  const [seasonChoice, setSeasonChoice] = useState<SeasonChoice>('auto');
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const saved = SEASON_CHOICES.find((c) => c.id === window.localStorage.getItem(SEASON_KEY));
+        if (saved) setSeasonChoice(saved.id);
+      } catch {
+        // trình duyệt chặn lưu trữ: dùng kiểu tự đổi
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  const changeSeason = (choice: SeasonChoice) => {
+    setSeasonChoice(choice);
+    try {
+      window.localStorage.setItem(SEASON_KEY, choice);
+    } catch {
+      // không nhớ được lựa chọn, lần này vẫn đổi
     }
   };
 
@@ -289,6 +332,14 @@ export default function Dashboard() {
     const timer = setTimeout(() => void loadProjects(), 0);
     return () => clearTimeout(timer);
   }, [loadProjects]);
+
+  // Có dự án khác đang làm ở phía sau thì cập nhật đều để thấy số người đang làm và việc chờ duyệt.
+  const others = (projects?.length ?? 0) > 1;
+  useEffect(() => {
+    if (!others) return undefined;
+    const timer = setInterval(() => void loadProjects(), 10_000);
+    return () => clearInterval(timer);
+  }, [others, loadProjects]);
 
   /** Chờ máy chủ mở lại ở dự án `id` rồi tải lại trang ("none": đã bỏ hết dự án). */
   const switchTo = useCallback(async (id: string, name: string) => {
@@ -466,6 +517,13 @@ export default function Dashboard() {
   const epicJobs = useMemo(() => jobs.filter((j) => j.epic_id === selectedEpicId).sort((a, b) => a.id - b.id), [jobs, selectedEpicId]);
   const directorTasks = useMemo(() => tasks.filter((t) => t.epic_id === selectedEpicId).sort((a, b) => a.id - b.id), [tasks, selectedEpicId]);
   const jobTasks = useMemo(() => tasks.filter((t) => t.job_id === selectedJobId).sort((a, b) => a.id - b.id), [tasks, selectedJobId]);
+  // Các lần sửa thêm của thứ đang xem.
+  const viewing = selectedTask ? `task:${selectedTask.id}` : selectedJob ? `job:${selectedJob.id}` : selectedEpic ? `epic:${selectedEpic.id}` : '';
+  const follows = useMemo(() => {
+    const [kind, id] = viewing.split(':');
+    const key = JSON.stringify({ kind, id: Number(id) });
+    return tasks.filter((t) => t.follow_of === key).sort((a, b) => a.id - b.id);
+  }, [tasks, viewing]);
   const signature = useMemo(
     () => [...tasks.map((t) => `${t.id}:${t.status}`), ...jobs.map((j) => `j${j.id}:${j.status}`), ...epics.map((e) => `e${e.id}:${e.status}`)].join(','),
     [tasks, jobs, epics],
@@ -525,6 +583,20 @@ export default function Dashboard() {
     }
   }, [app, requestKeys, requests, sound, notifyMode]);
 
+  const usedIdea = () => {
+    if (idea.id !== null) void act(`/api/ideas/${idea.id}/drop`);
+    setIdea((i) => ({ id: null, n: i.n + 1 }));
+  };
+  /** Mở ô giao việc với nội dung lấy từ một ý tưởng (giao xong thì ý tưởng đó được bỏ khỏi danh sách) hoặc một ghi chú. */
+  const draftWork = (text: string, ideaId: number | null = null) => {
+    try {
+      localStorage.setItem(DRAFT, text.slice(0, 20_000));
+    } catch {
+      // trình duyệt chặn lưu: bạn gõ lại trong ô giao việc
+    }
+    setIdea((i) => ({ id: ideaId, n: i.n + 1 }));
+    openWindow('add');
+  };
   const openPanel = (id: WinId) => {
     setNeedsOpen(false);
     openWindow(id);
@@ -558,7 +630,7 @@ export default function Dashboard() {
     {
       id: 'app', label: 'My Company',
       groups: [
-        [{ label: 'Liên kết AI...', onSelect: () => openPanel('engines') }, { label: 'Mức dùng hạn mức...', onSelect: () => openPanel('usage') }],
+        [{ label: 'Cài đặt...', onSelect: () => openPanel('settings') }, { label: 'Liên kết AI...', onSelect: () => openPanel('engines') }, { label: 'Mức dùng hạn mức...', onSelect: () => openPanel('usage') }],
         remote ? [{ label: 'Đăng xuất', onSelect: () => void logout() }] : [],
         !remote && app?.desktop ? [{ label: 'Tắt hẳn My Company', hint: 'Đóng cửa sổ thì công ty vẫn chạy ngầm. Mục này mới dừng hẳn; việc đang làm dở sẽ làm tiếp ở lần mở sau.', onSelect: () => void quit() }] : [],
       ],
@@ -569,6 +641,7 @@ export default function Dashboard() {
         (projects ?? []).map((p) => ({ label: p.name, checked: p.current && !noProject, disabled: p.missing, hint: p.root, onSelect: () => { if (!p.current || noProject) void openProject(p); } })),
         [
           ...(canAdd ? [{ label: 'Thêm thư mục...', onSelect: () => { setPicking(true); openPanel('projects'); } }] : []),
+          ...(noProject ? [] : [{ label: 'Đưa web lên mạng...', onSelect: () => openPanel('deploy') }]),
           { label: 'Quản lý dự án...', onSelect: () => { setPicking(false); openPanel('projects'); } },
         ],
       ],
@@ -579,6 +652,9 @@ export default function Dashboard() {
         [{ label: 'Thêm công việc...', onSelect: () => openPanel('add') }],
         [
           { label: 'Danh sách công việc', onSelect: () => openPanel('work') },
+          { label: 'Ý tưởng để dành', onSelect: () => openPanel('ideas') },
+          { label: 'Ghi chú của tôi', onSelect: () => openPanel('notes') },
+          { label: 'Gmail của tôi', onSelect: () => openPanel('mail') },
           { label: 'Bảng kanban', onSelect: () => openPanel('board') },
           { label: 'Mẫu và việc định kỳ', onSelect: () => openPanel('schedules') },
         ],
@@ -605,6 +681,7 @@ export default function Dashboard() {
           { label: 'Giao diện sáng, ban ngày', checked: theme === 'light', onSelect: () => setThemeSmoothly('light') },
           { label: 'Giao diện tối, ban đêm', checked: theme === 'dark', onSelect: () => setThemeSmoothly('dark') },
         ],
+        SEASON_CHOICES.map((c) => ({ label: c.id === 'auto' ? 'Văn phòng tự đổi theo mùa' : c.id === 'off' ? c.label : `Văn phòng: ${c.label}`, checked: seasonChoice === c.id, onSelect: () => changeSeason(c.id) })),
         [
           { label: 'Chuông khi có việc chờ', checked: sound, onSelect: toggleSound },
           { label: notifyLabel, checked: notifyMode !== 'off', disabled: notifyBusy, onSelect: () => void toggleNotify() },
@@ -650,6 +727,7 @@ export default function Dashboard() {
             pausedUntil={company?.pausedUntil ?? 0}
             now={now}
             sideMini={sideMini}
+            seasonChoice={seasonChoice}
             onOpenTask={openTaskFromAnywhere}
           />
         ) : (
@@ -750,7 +828,7 @@ export default function Dashboard() {
               return { ...item, active: activeId === id, open: isOpen(id), badge: badgeOf(id), onSelect: () => openPanel(id) };
             }),
           }))}
-          projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name, current: p.current && !noProject, disabled: p.missing, onSelect: () => { if (!p.current || noProject) void openProject(p); else openPanel('projects'); } }))}
+          projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name, current: p.current && !noProject, disabled: p.missing, behind: p.behind, onSelect: () => { if (!p.current || noProject) void openProject(p); else openPanel('projects'); } }))}
           onAddProject={canAdd ? () => { setPicking(true); openPanel('projects'); } : null}
           onAddWork={() => openPanel('add')}
           stop={{ armed: stopArmed, onPress: pressStop }}
@@ -760,7 +838,7 @@ export default function Dashboard() {
       {compact && (
         <footer className="dock">
           <nav className="dock-apps" aria-label="Chức năng">
-            {NAV.map((item) => (
+            {DOCK.map((item) => (
               <button key={item.id} type="button" className={`app-btn app-${item.id} ${isOpen(item.id) ? 'open' : ''}`} aria-pressed={activeId === item.id} onClick={() => openPanel(item.id)}>
                 <span className="app-icon"><Icon name={item.icon} size={24} /></span>
                 <span className="app-label">{item.label}</span>
@@ -806,7 +884,37 @@ export default function Dashboard() {
             <span>{noProject ? 'Chưa có dự án để giao việc' : <>Làm trên dự án <strong>{app?.project.name}</strong></>}</span>
             <button type="button" className="linklike" onClick={() => { setPicking(noProject); openPanel('projects'); }}>{noProject ? 'Thêm thư mục' : 'Đổi dự án'}</button>
           </p>
-          <EpicForm disabled={blocked} now={now} onCreated={(epic) => { setEpics((prev) => upsertById(prev, epic)); closeWindow('add'); openWindow('work'); void selectEpic(epic.id); }} onQuick={(task) => { setTasks((prev) => upsertById(prev, task)); closeWindow('add'); openWindow('work'); void selectTask(task.id); }} />
+          <EpicForm key={idea.n} disabled={blocked} now={now} onSaved={() => { setIdea((i) => ({ id: null, n: i.n + 1 })); closeWindow('add'); openWindow('ideas'); }} onCreated={(epic) => { usedIdea(); setEpics((prev) => upsertById(prev, epic)); closeWindow('add'); openWindow('work'); void selectEpic(epic.id); }} onQuick={(task) => { usedIdea(); setTasks((prev) => upsertById(prev, task)); closeWindow('add'); openWindow('work'); void selectTask(task.id); }} />
+        </Window>
+      )}
+
+      {isOpen('ideas') && (
+        <Window {...windowProps('ideas')}>
+          <IdeasPanel
+            key={idea.n}
+            now={now}
+            onAssign={(picked) => draftWork([picked.text, picked.detail].filter(Boolean).join('\n'), picked.id)}
+          />
+        </Window>
+      )}
+      {isOpen('notes') && (
+        <Window {...windowProps('notes')} flush>
+          <NotesPanel now={now} onAssign={(text) => draftWork(text)} />
+        </Window>
+      )}
+      {isOpen('mail') && (
+        <Window {...windowProps('mail')} flush>
+          <MailPanel now={now} onAssign={(text) => draftWork(text)} />
+        </Window>
+      )}
+      {isOpen('deploy') && (
+        <Window {...windowProps('deploy')}>
+          <DeployPanel now={now} />
+        </Window>
+      )}
+      {isOpen('settings') && (
+        <Window {...windowProps('settings')}>
+          <SettingsPanel now={now} />
         </Window>
       )}
 
@@ -884,6 +992,8 @@ export default function Dashboard() {
                 events={eventsByTask[selectedTask.id] ?? []}
                 now={now}
                 onStop={(id) => void act(`/api/tasks/${id}/stop`)}
+                follows={follows}
+                onOpen={(kind, id) => (kind === 'epic' ? void selectEpic(id) : kind === 'job' ? void selectJob(id) : openTaskFromAnywhere(id))}
               />
             ) : selectedJob ? (
               <JobDetail
@@ -893,6 +1003,8 @@ export default function Dashboard() {
                 onSelectTask={(id) => void selectTask(id)}
                 onStop={(id) => void act(`/api/jobs/${id}/stop`)}
                 onReplan={(id) => void act(`/api/jobs/${id}/replan`)}
+                follows={follows}
+                onOpenTask={openTaskFromAnywhere}
               />
             ) : selectedEpic ? (
               <EpicDetail
@@ -906,6 +1018,8 @@ export default function Dashboard() {
                 onAct={(action, feedback) => actEpic(selectedEpic.id, action, feedback)}
                 onSchedule={(runAt) => void act(`/api/epics/${selectedEpic.id}/schedule-plan`, { runAt })}
                 now={now}
+                follows={follows}
+                onOpenTask={openTaskFromAnywhere}
               />
             ) : (
               <TaskDetail task={null} events={[]} now={now} onStop={() => {}} />

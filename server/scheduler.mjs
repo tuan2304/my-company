@@ -70,7 +70,8 @@ export class Scheduler {
    * @param {() => void} [deps.reload] nạp lại cấu hình team trước khi giao việc
    * @param {() => number} [deps.now] đồng hồ (tiêm vào để kiểm thử)
    */
-  constructor({ store, runner, getTemplates, reload = () => {}, now = Date.now, log = () => {} }) {
+  constructor({ store, runner, getTemplates, reload = () => {}, now = Date.now, log = () => {}, chores = [] }) {
+    this.chores = chores; // việc lặt vặt của công ty, chạy cùng nhịp (sao lưu...)
     this.store = store;
     this.runner = runner;
     this.getTemplates = getTemplates;
@@ -134,6 +135,7 @@ export class Scheduler {
     try {
       const fired = [];
       const now = this.now();
+      for (const chore of this.chores) await Promise.resolve().then(chore).catch((err) => this.log(`Lỗi việc định kỳ của công ty: ${err.message}`));
       if (this.runner.snapshot().manualPause) return fired;
       await this.runner.epics?.startDue?.(now);
       if (this.isPaused()) return fired;

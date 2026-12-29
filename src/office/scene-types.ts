@@ -1,4 +1,5 @@
 import type { Flow } from './flow';
+import type { Season } from './season';
 import type { Lamp, PersonView, Place } from './status';
 
 /** Giao diện giữa màn hình và bộ vẽ văn phòng pixel art (pixel.ts). */
@@ -24,6 +25,8 @@ export interface OfficeScene {
   /** Cho một tờ giấy bay từ `flow.from` tới `flow.to`. */
   sendFlow: (flow: Flow) => void;
   select: (name: string | null) => void;
+  /** Cấp của từng người, để đổi trang phục. */
+  setRanks: (ranks: Record<string, number>) => void;
   /** Thanh bên vừa thu hoặc mở: lướt khung nhìn về giữa phần còn trống (trừ khi người dùng đã tự kéo). */
   refit: () => void;
   /** Vị trí (pixel, tính từ góc trên trái khung) của đầu mỗi người trên màn hình hiện tại; dùng để kiểm thử bằng trình duyệt. */
@@ -40,4 +43,6 @@ export interface SceneOptions {
   /** Người dùng bật "giảm chuyển động": nhân vật dịch chuyển tức thì, giấy hiện ở đích, không có dao động. */
   reducedMotion: boolean;
   onSelect: (name: string | null) => void;
+  /** Trang trí theo mùa; null là ngày thường. */
+  season?: Season | null;
 }

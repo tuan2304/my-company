@@ -20,6 +20,8 @@ interface SideProject {
   name: string;
   current: boolean;
   disabled: boolean;
+  /** Đang làm tiếp ở phía sau. */
+  behind?: { running: number; needs: number } | null;
   onSelect: () => void;
 }
 interface Props {
@@ -100,7 +102,7 @@ export default function Sidebar({ mini, onMini, status, online, groups, projects
             <p className="sb-title" aria-hidden="true"><span>Dự án</span></p>
             {projects.map((p, i) => row({
               key: p.id, label: p.name, icon: <i className="sb-dot" style={{ background: DOTS[i % DOTS.length] }} />, pressed: p.current, disabled: p.disabled, onClick: p.onSelect,
-              className: p.current ? 'sb-project current' : 'sb-project', end: p.current ? <Icon name="check" size={15} /> : null, title: p.current ? 'Dự án đang mở' : `Mở ${p.name}`,
+              className: p.current ? 'sb-project current' : 'sb-project', end: p.current ? <Icon name="check" size={15} /> : p.behind?.needs ? <span className="sb-badge alert" aria-label={`${p.behind.needs} việc cần bạn quyết`}>{p.behind.needs}</span> : p.behind?.running ? <span className="sb-badge calm" aria-label={`${p.behind.running} người đang làm`}>{p.behind.running} làm</span> : null, title: p.current ? 'Dự án đang mở' : `Mở ${p.name}`,
             }))}
             {onAddProject && row({ key: 'add-project', label: 'Thêm thư mục...', icon: <Icon name="plus" size={15} />, className: 'sb-project sb-more', onClick: onAddProject })}
           </div>

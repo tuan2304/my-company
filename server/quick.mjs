@@ -56,10 +56,8 @@ export function parseRoute(text, list) {
   }
 }
 
-/** Trả về { task } hoặc { big: true, why } khi việc trông lớn và chủ chưa bảo cứ làm (`force`). */
-export async function quickTask(runner, { prompt, images = null, runAt = null, force = false }) {
-  const text = String(prompt ?? '').trim();
-  if (!text) throw new UserError('Thiếu mô tả việc.');
+/** Hỏi AI (hoặc đoán) vai trò, độ khó và tên việc hợp với lời chủ. */
+export async function chooseRole(runner, { text, images = null }) {
   const list = candidates(runner.getTeams());
   if (list.length === 0) throw new UserError('Chưa có nhân viên nào nhận việc được.');
   const project = runner.getProject();
@@ -68,15 +66,25 @@ export async function quickTask(runner, { prompt, images = null, runAt = null, f
     cfg: runner.cfg, engine, system: SYSTEM, cwd: runner.cfg.dataDir,
     prompt: [
       'Roles:', ...list.map((c) => `- ${c.id}: ${c.role.title}. ${shorten(c.team.description ?? '', 200)}${project?.folders?.[c.team.id]?.length ? ` Folders: ${project.folders[c.team.id].join(', ')}` : ''}`),
-      '', imagesOf(runner.cfg.dataDir, { images }) ? 'The owner also attached screenshots you cannot see (usually a visual problem).' : '', `Request:\n${text.slice(0, 6000)}`,
+      '', imagesOf(runner.cfg.dataDir, { images }) ? 'The owner also attached screenshots or documents you cannot see (a screenshot usually means a visual problem).' : '', `Request:\n${text.slice(0, 6000)}`,
     ].join('\n'),
   }) : null;
   const level = guessLevel({ title: titleFrom(text), prompt: text });
   const route = parseRoute(asked?.result, list) ?? { role: guessRole(list, text), level, title: null, small: level !== 'hard', why: 'Mô tả nhắc tới phần khó (dữ liệu, đăng nhập, thanh toán...).' };
+  return { ...route, asked };
+}
+
+/** Trong cùng vai trò, đưa cho người đang rảnh nhất. */
+export const idlest = (store, role) => [...role.members].sort((a, b) => store.openLoad(a).length - store.openLoad(b).length)[0];
+
+/** Trả về { task } hoặc { big: true, why } khi việc trông lớn và chủ chưa bảo cứ làm (`force`). */
+export async function quickTask(runner, { prompt, images = null, runAt = null, force = false }) {
+  const text = String(prompt ?? '').trim();
+  if (!text) throw new UserError('Thiếu mô tả việc.');
+  const route = await chooseRole(runner, { text, images });
+  const { asked } = route;
   if (!route.small && !force) return { big: true, why: route.why };
-  // Trong cùng vai trò, đưa cho người đang rảnh nhất.
-  const member = [...route.role.members].sort((a, b) => runner.store.openLoad(a).length - runner.store.openLoad(b).length)[0];
-  const task = await runner.submit({ title: route.title ?? titleFrom(text), prompt: text, member, level: route.level, levelBy: 'auto', images, runAt });
+  const task = await runner.submit({ title: route.title ?? titleFrom(text), prompt: text, member: idlest(runner.store, route.role), level: route.level, levelBy: 'auto', images, runAt });
   if (asked?.costUsd || asked?.usage) {
     const u = asked.usage ?? {};
     runner.update(task.id, { est_cost_usd: asked.costUsd ?? 0, input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_tokens: u.cache_read_input_tokens ?? 0, cache_creation_tokens: u.cache_creation_input_tokens ?? 0 });
