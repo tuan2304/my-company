@@ -12,7 +12,9 @@ import { isTechnicalEvent } from '@/lib/work-groups';
 import { plainText } from '@/lib/markdown';
 import Doc from './Doc';
 import FailurePanel from './FailurePanel';
+import { SentImages } from './ImagePicker';
 import IntegratePanel from './IntegratePanel';
+import { whenText } from '@/lib/plan-time';
 import OwnerQuestionPanel from './OwnerQuestionPanel';
 
 interface Props {
@@ -41,7 +43,7 @@ const ACTIVE = new Set<Task['status']>(['running', 'queued', 'paused_quota', 'wa
 /** Một câu nói việc đang ở đâu, đặt ngay dưới tiêu đề. */
 function stateLine(task: Task, now: number): string {
   switch (task.status) {
-    case 'queued': return 'Đang chờ tới lượt chạy.';
+    case 'queued': return task.resume_at && now && task.resume_at > now ? `Hẹn chạy lúc ${whenText(task.resume_at, now)}. Máy tính phải bật.` : 'Đang chờ tới lượt chạy.';
     case 'running': return task.started_at && now ? `Đang làm, đã chạy ${formatDuration(now - task.started_at)}.` : 'Đang làm.';
     case 'paused_quota': return task.resume_at && now ? `Hết hạn mức, tự làm tiếp sau ${formatCountdown(task.resume_at, now)}.` : 'Hết hạn mức, sẽ tự làm tiếp.';
     case 'waiting_answer': return task.ask_owner_id !== null ? 'Đang chờ bạn trả lời một câu hỏi.' : 'Đang chờ đồng nghiệp trả lời.';
@@ -164,6 +166,7 @@ export default function TaskDetail({ task, engines = [], events, now, onStop }: 
           ) : (
             <p className="muted">{active ? 'Chưa có kết quả: việc còn đang chạy. Xem tiến độ ở thẻ Nhật ký.' : 'Không có kết quả.'}</p>
           )}
+          <SentImages images={task.images} />
           {task.kind === 'work' && task.job_id === null && task.epic_id === null && task.status === 'done' && (
             <IntegratePanel key={`${task.id}:${task.finished_at ?? 0}`} kind="task" id={task.id} />
           )}

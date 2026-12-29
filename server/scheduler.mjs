@@ -134,6 +134,8 @@ export class Scheduler {
     try {
       const fired = [];
       const now = this.now();
+      if (this.runner.snapshot().manualPause) return fired;
+      await this.runner.epics?.startDue?.(now);
       if (this.isPaused()) return fired;
       for (const schedule of this.store.listSchedules()) {
         if (!schedule.enabled) continue;

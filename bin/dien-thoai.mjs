@@ -4,8 +4,7 @@
  * cài và đăng nhập Tailscale, nhớ tên máy, đặt PIN, mở đường vào cổng từ xa, khởi động lại công ty rồi thử xem đã vào được chưa.
  * Chạy lại bao nhiêu lần cũng được: bước nào xong rồi thì bỏ qua. PIN và mật khẩu do bạn tự gõ, file này không đọc và không lưu.
  */
-import { execFile, spawn } from 'node:child_process';
-import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
 import readline from 'node:readline/promises';
@@ -13,6 +12,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hasPin } from '../server/auth.mjs';
 import { loadConfig, saveRemoteHost } from '../server/config.mjs';
+import { PREVIEW_HTTPS_PORT } from '../server/owner-preview.mjs';
+import { capture, findTailscale, serveArgs } from '../server/tailscale.mjs';
 import { probe } from './app.mjs';
 
 const BIN_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -20,15 +21,6 @@ const WIN = process.platform === 'win32';
 const say = (text = '') => console.log(text);
 
 class Stop extends Error {}
-
-/** tailscale.exe vừa cài xong thì chưa có trong PATH của cửa sổ này, nên tìm cả ở thư mục cài mặc định. */
-export function findTailscale(env = process.env, win = WIN) {
-  if (env.COMPANY_TAILSCALE_BIN) return env.COMPANY_TAILSCALE_BIN;
-  const name = win ? 'tailscale.exe' : 'tailscale';
-  const dirs = (env.PATH ?? env.Path ?? '').split(path.delimiter);
-  if (win) dirs.push(...[env.ProgramFiles, env.ProgramW6432, 'C:\\Program Files'].filter(Boolean).map((d) => path.join(d, 'Tailscale')));
-  return dirs.filter(Boolean).map((d) => path.join(d, name)).find((f) => fs.existsSync(f)) ?? null;
-}
 
 /** Phần cần dùng trong `tailscale status --json`. */
 export function readStatus(text) {
@@ -41,9 +33,6 @@ export function readStatus(text) {
   };
 }
 
-const capture = (bin, args) => new Promise((resolve, reject) => {
-  execFile(bin, args, { windowsHide: true, timeout: 20_000 }, (err, stdout, stderr) => (err ? reject(new Error(String(stderr || err.message).trim())) : resolve(String(stdout))));
-});
 const status = async (bin) => readStatus(await capture(bin, ['status', '--json']).catch(() => '{}'));
 
 function openUrl(url) {
@@ -109,8 +98,8 @@ async function logIn(bin) {
   return info;
 }
 
-async function openDoor(bin, port) {
-  const args = ['serve', '--bg', String(port)];
+async function openDoor(bin, port, httpsPort = 443) {
+  const args = serveArgs(httpsPort, port);
   let res = await runShowing(bin, args);
   if (res.code !== 0 && WIN && /denied|admin|permission/i.test(res.text)) {
     say('  Bước này cần quyền quản trị. Windows sẽ hỏi, hãy bấm Yes.');
@@ -177,6 +166,7 @@ export async function main() {
 
     say('\n3/5  Mở đường vào công ty (chỉ thiết bị trong tài khoản Tailscale của bạn)');
     await openDoor(bin, cfg.remotePort);
+    await openDoor(bin, cfg.previewPort, PREVIEW_HTTPS_PORT); // nút Xem thử
 
     say('\n4/5  Khởi động lại công ty');
     await restart(cfg, cfg.publicHost);

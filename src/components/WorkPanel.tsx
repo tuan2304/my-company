@@ -41,6 +41,7 @@ const TONE: Record<string, string> = {
 
 function statusText(item: WorkItem): string {
   if (item.status === 'asking') return 'Đang hỏi bạn';
+  if (item.status === 'scheduled') return 'Đã hẹn giờ';
   if (item.kind === 'epic') return EPIC_STATUS_LABEL[item.status as EpicStatus] ?? item.status;
   if (item.kind === 'job') return JOB_STATUS_LABEL[item.status as JobStatus] ?? item.status;
   if (item.status === 'submitted') return 'Chờ Trưởng nhóm duyệt';

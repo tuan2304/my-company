@@ -98,7 +98,7 @@ export class Epics {
 
   // ---------- Tạo yêu cầu ----------
 
-  async create({ title, prompt, acceptance = '' }) {
+  async create({ title, prompt, acceptance = '', images = null, runAt = null }) {
     const cleanPrompt = String(prompt ?? '').trim();
     // Chủ chỉ cần viết mô tả. Chưa có tiêu đề thì tạm lấy câu đầu, rồi Giám đốc đặt lại cùng tiêu chí hoàn thành (setBrief).
     const autoBrief = !String(title ?? '').trim();
@@ -118,7 +118,8 @@ export class Epics {
     }
     const epic = this.store.createEpic({ title: cleanTitle, prompt: cleanPrompt, acceptance: String(acceptance), director: director.member.name, baseCommit, autoBrief });
     const plan = this.r.createDirectorTask({ kind: 'dplan', epic });
-    const updated = this.update(epic.id, { plan_task_id: plan.id });
+    const updated = this.update(epic.id, { plan_task_id: plan.id, images, approve_at: runAt });
+    if (runAt) this.r.log(plan.id, 'system', `Chủ hẹn: lập kế hoạch xong thì tự chạy lúc ${clock(runAt)}, không chờ duyệt.`);
     this.r.log(plan.id, 'job', `Yêu cầu #${epic.id} "${epic.title}" giao cho Giám đốc ${director.member.name}.`);
     this.r.schedule();
     return updated;
@@ -281,13 +282,33 @@ export class Epics {
     }
   }
 
+  /** Chủ hẹn giờ chạy (hoặc bỏ hẹn, `runAt` null) cho một kế hoạch. */
+  schedulePlan(id, runAt) {
+    const epic = this.store.getEpic(id);
+    if (!epic) throw new UserError('Không có yêu cầu này.');
+    if (!['planning', 'awaiting_plan'].includes(epic.status)) throw new UserError('Yêu cầu này đã bắt đầu chạy nên không hẹn giờ được nữa.');
+    this.log(epic, 'job', runAt ? `Chủ duyệt kế hoạch và hẹn chạy lúc ${clock(runAt)}.` : 'Chủ bỏ hẹn giờ chạy.');
+    return this.update(id, { approve_at: runAt });
+  }
+
+  /** Bắt đầu các kế hoạch đã tới giờ hẹn (bộ hẹn giờ gọi mỗi 30 giây). Máy tắt đúng lúc đó thì chạy ngay khi mở lại. */
+  async startDue(now = Date.now()) {
+    const started = [];
+    for (const epic of this.store.listEpics(200)) {
+      if (epic.status !== 'awaiting_plan' || !epic.approve_at || epic.approve_at > now) continue;
+      await this.approvePlan(epic.id, { scheduled: true });
+      started.push(epic.id);
+    }
+    return started;
+  }
+
   /** Chủ duyệt kế hoạch: bắt đầu các việc chưa phụ thuộc, các việc còn lại chờ. */
-  async approvePlan(id) {
+  async approvePlan(id, { scheduled = false } = {}) {
     const epic = this.store.getEpic(id);
     if (!epic) throw new UserError('Không có yêu cầu này.');
     if (epic.status !== 'awaiting_plan') throw new UserError('Yêu cầu không ở trạng thái chờ duyệt kế hoạch.');
-    this.update(id, { status: 'running', plan_feedback: null });
-    this.log(epic, 'job', 'Chủ đã duyệt kế hoạch. Các team bắt đầu làm.');
+    this.update(id, { status: 'running', plan_feedback: null, approve_at: null });
+    this.log(epic, 'job', scheduled ? 'Đến giờ hẹn. Các team bắt đầu làm.' : 'Chủ đã duyệt kế hoạch. Các team bắt đầu làm.');
     for (const job of this.store.epicJobs(id)) {
       if (job.status === 'draft') await this.r.jobs.start(job.id);
     }
@@ -303,7 +324,7 @@ export class Epics {
     if (text.length < 5) throw new UserError('Hãy ghi nhận xét để Giám đốc biết cần sửa kế hoạch thế nào.');
     if (epic.replans >= MAX_REPLANS) throw new UserError(`Kế hoạch đã được lập lại ${MAX_REPLANS} lần. Hãy dừng yêu cầu này và viết lại mô tả rõ hơn.`);
     this.store.deleteUnstartedJobs(id);
-    this.update(id, { status: 'planning', plan_feedback: text, replans: epic.replans + 1, contract: null });
+    this.update(id, { status: 'planning', plan_feedback: text, replans: epic.replans + 1, contract: null, approve_at: null });
     const previous = this.store.epicTasks(id).filter((t) => t.kind === 'dplan').at(-1);
     const plan = this.r.createDirectorTask({ kind: 'dplan', epic: this.store.getEpic(id), feedback: text, session: previous?.session_id ?? null });
     this.log(epic, 'job', `Chủ từ chối kế hoạch: ${shorten(text, 300)}. Giám đốc lập lại (lần ${epic.replans + 1}/${MAX_REPLANS}).`);
@@ -629,6 +650,8 @@ export class Epics {
     return lines.join('\n');
   }
 }
+
+const clock = (at) => new Date(at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 
 /** Tiêu đề tạm từ lời chủ: câu hoặc dòng đầu, bỏ link, cắt gọn ở ranh giới từ. */
 export function titleFrom(prompt) {

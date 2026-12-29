@@ -44,7 +44,7 @@ if (process.env.FAKE_CLAUDE_LOG) {
 if (isTriage) {
   const mode = process.env.FAKE_CLAUDE_TRIAGE ?? 'normal';
   if (mode === 'crash') process.exit(1);
-  const text = mode === 'garbage' ? 'không có JSON ở đây' : `Đây là kết quả: {"level":"${mode}","reason":"Lý do giả lập cho mức ${mode}."}`;
+  const text = mode.startsWith('{') ? mode : mode === 'garbage' ? 'không có JSON ở đây' : `Đây là kết quả: {"level":"${mode}","reason":"Lý do giả lập cho mức ${mode}."}`;
   process.stdout.write(`${JSON.stringify({
     type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.001,
     usage: { input_tokens: 3, output_tokens: 5, cache_read_input_tokens: 7, cache_creation_input_tokens: 11 },

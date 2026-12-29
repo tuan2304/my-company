@@ -166,6 +166,7 @@ CREATE INDEX IF NOT EXISTS integrations_ref ON integrations (kind, ref_id);
 
 // Cột thêm sau này: chạy ALTER TABLE nếu cơ sở dữ liệu cũ chưa có.
 const EXTRA_COLUMNS = [
+  ['images', 'TEXT'],
   ['level', "TEXT NOT NULL DEFAULT 'normal'"],
   ['level_source', "TEXT NOT NULL DEFAULT 'user'"],
   ['level_reason', 'TEXT'],
@@ -235,6 +236,9 @@ const EPIC_EXTRA_COLUMNS = [
   ['merge_fixes', 'TEXT'],
   // 1 = chủ chỉ viết mô tả: tiêu đề và tiêu chí do Giám đốc đặt khi lập kế hoạch (set_brief).
   ['auto_brief', 'INTEGER NOT NULL DEFAULT 0'],
+  // Ảnh chủ gửi kèm (owner-images.mjs), và giờ hẹn: kế hoạch lập xong thì tự duyệt và chạy vào lúc đó, không chờ chủ bấm.
+  ['images', 'TEXT'],
+  ['approve_at', 'INTEGER'],
 ];
 
 const SCHEDULE_COLUMNS = new Set([
@@ -243,7 +247,7 @@ const SCHEDULE_COLUMNS = new Set([
 
 const EPIC_COLUMNS = new Set([
   'title', 'acceptance', 'status', 'contract', 'plan_summary', 'plan_feedback', 'result_feedback', 'verdict', 'final_report', 'summary',
-  'error', 'merge_branch', 'merge_worktree', 'conflict_files', 'plan_task_id', 'round', 'replans', 'finished_at', 'merge_fixes',
+  'error', 'merge_branch', 'merge_worktree', 'conflict_files', 'plan_task_id', 'round', 'replans', 'finished_at', 'merge_fixes', 'images', 'approve_at',
 ]);
 
 const JOB_COLUMNS = new Set([
@@ -265,6 +269,9 @@ function migrate(db) {
   const haveQuestions = new Set(db.prepare('PRAGMA table_info(questions)').all().map((row) => row.name));
   // Phương án gợi ý (JSON) khi nhân viên hỏi chủ công ty.
   if (!haveQuestions.has('options')) db.exec('ALTER TABLE questions ADD COLUMN options TEXT');
+  const haveIntegrations = new Set(db.prepare('PRAGMA table_info(integrations)').all().map((row) => row.name));
+  // Commit hoàn tác lần đưa vào này (null = đang có trong dự án).
+  if (!haveIntegrations.has('undo_commit')) db.exec('ALTER TABLE integrations ADD COLUMN undo_commit TEXT');
   const haveJobs = new Set(db.prepare('PRAGMA table_info(jobs)').all().map((row) => row.name));
   for (const [name, definition] of JOB_EXTRA_COLUMNS) {
     if (!haveJobs.has(name)) db.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${definition}`);
@@ -279,7 +286,7 @@ const TASK_COLUMNS = new Set([
   'title', 'level', 'level_source', 'level_reason', 'escalations', 'revisions', 'review_feedback', 'files', 'verdict', 'epic_id',
   'failure_code', 'owner_guidance', 'recoveries', 'auto_retries', 'ask_owner_id', 'engine', 'handoff_from',
   'auto_continues', 'partial', 'reassigns', 'system_note', 'start_from', 'scope_drift', 'member', 'role',
-  'tech_from', 'tech_handoffs', 'merge_fix', 'denied_continues',
+  'tech_from', 'tech_handoffs', 'merge_fix', 'denied_continues', 'images',
   'status', 'model', 'effort', 'session_id', 'worktree', 'branch', 'base_commit', 'attempts', 'result',
   'error', 'changed_files', 'turns', 'duration_ms', 'input_tokens', 'output_tokens', 'cache_read_tokens',
   'cache_creation_tokens', 'est_cost_usd', 'resume_at', 'started_at', 'finished_at',
@@ -563,6 +570,24 @@ export class Store {
 
   lastIntegration(kind, refId) {
     return this.db.prepare('SELECT * FROM integrations WHERE kind = ? AND ref_id = ? ORDER BY id DESC LIMIT 1').get(kind, refId) ?? null;
+  }
+
+  /** Lần đưa vào gần nhất ở đúng một nhánh đích. */
+  integrationAt(kind, refId, target) {
+    return this.db.prepare('SELECT * FROM integrations WHERE kind = ? AND ref_id = ? AND target = ? ORDER BY id DESC LIMIT 1').get(kind, refId, target) ?? null;
+  }
+
+  markUndone(id, commit) {
+    this.db.prepare('UPDATE integrations SET undo_commit = ? WHERE id = ?').run(commit, id);
+  }
+
+  /** Dữ liệu để ước tính hạn mức (estimate.mjs). */
+  costHistory(from, to) {
+    return {
+      tasks: this.db.prepare('SELECT kind, status, level, engine, job_id, epic_id, est_cost_usd, started_at, finished_at FROM tasks WHERE created_at >= ? AND est_cost_usd > 0').all(from),
+      jobEpic: new Map(this.db.prepare('SELECT id, epic_id FROM jobs WHERE created_at >= ?').all(from).map((j) => [j.id, j.epic_id])),
+      samples: this.quotaSamplesBetween(from, to),
+    };
   }
 
   getEpic(id) {

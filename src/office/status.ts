@@ -120,12 +120,13 @@ const JOB_FINISHED = new Set(['done', 'attention', 'failed', 'stopped']);
 
 /** Những thứ đang chờ chính bạn: duyệt kế hoạch, duyệt kết quả, việc cần bạn xem (xung đột, vượt giới hạn), hoặc việc bị lỗi cần bạn chọn cách xử lý. */
 export function ownerRequests(
-  epics: Pick<Epic, 'id' | 'title' | 'status' | 'director'>[],
+  epics: (Pick<Epic, 'id' | 'title' | 'status' | 'director'> & { approve_at?: number | null })[],
   jobs: Pick<Job, 'id' | 'title' | 'status' | 'lead' | 'epic_id'>[],
   tasks: Pick<Task, 'id' | 'title' | 'status' | 'member' | 'kind' | 'job_id' | 'epic_id' | 'ask_owner_id'>[] = [],
 ): OwnerRequest[] {
   const out: OwnerRequest[] = [];
   for (const e of epics) {
+    if (e.status === 'awaiting_plan' && e.approve_at) continue; // đã hẹn giờ chạy: không chờ bạn nữa
     if (e.status === 'awaiting_plan' || e.status === 'awaiting_result' || e.status === 'attention' || e.status === 'failed') {
       out.push({ kind: 'epic', id: e.id, title: e.title, status: e.status, who: e.director });
     }

@@ -70,7 +70,7 @@ const WINDOWS: Record<WinId, { title: string; size: WindowSize }> = {
   usage: { title: 'Mức dùng hạn mức', size: { w: 480, h: 390 } },
   engines: { title: 'Liên kết AI', size: { w: 740, h: 620 } },
   feed: { title: 'Tin nhắn', size: { w: 900, h: 660 } },
-  add: { title: 'Thêm công việc', size: { w: 580, h: 430 } },
+  add: { title: 'Thêm công việc', size: { w: 620, h: 600 } },
 };
 
 /** Hai nhóm mục trên thanh bên; màn hình hẹp thì tất cả nằm trên dock. */
@@ -806,7 +806,7 @@ export default function Dashboard() {
             <span>{noProject ? 'Chưa có dự án để giao việc' : <>Làm trên dự án <strong>{app?.project.name}</strong></>}</span>
             <button type="button" className="linklike" onClick={() => { setPicking(noProject); openPanel('projects'); }}>{noProject ? 'Thêm thư mục' : 'Đổi dự án'}</button>
           </p>
-          <EpicForm disabled={blocked} onCreated={(epic) => { setEpics((prev) => upsertById(prev, epic)); closeWindow('add'); openWindow('work'); void selectEpic(epic.id); }} />
+          <EpicForm disabled={blocked} now={now} onCreated={(epic) => { setEpics((prev) => upsertById(prev, epic)); closeWindow('add'); openWindow('work'); void selectEpic(epic.id); }} onQuick={(task) => { setTasks((prev) => upsertById(prev, task)); closeWindow('add'); openWindow('work'); void selectTask(task.id); }} />
         </Window>
       )}
 
@@ -904,6 +904,8 @@ export default function Dashboard() {
                 onSelectJob={(id) => void selectJob(id, true)}
                 onSelectTask={(id) => { setSelectedJobId(null); void selectTask(id); }}
                 onAct={(action, feedback) => actEpic(selectedEpic.id, action, feedback)}
+                onSchedule={(runAt) => void act(`/api/epics/${selectedEpic.id}/schedule-plan`, { runAt })}
+                now={now}
               />
             ) : (
               <TaskDetail task={null} events={[]} now={now} onStop={() => {}} />

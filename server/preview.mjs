@@ -189,12 +189,15 @@ export class Previews {
         fs.rmSync(path.join(this.root, name), { force: true });
         if (fs.existsSync(path.join(this.cfg.projectRoot, name))) fs.copyFileSync(path.join(this.cfg.projectRoot, name), path.join(this.root, name));
       }
+      // Next.js tìm gốc dự án theo file khóa thư viện; dự án không có file nào thì đặt một file rỗng, không thì nó không thấy node_modules ở đây.
+      if (!LOCKFILES.some((name) => fs.existsSync(path.join(this.root, name)))) fs.writeFileSync(path.join(this.root, 'package-lock.json'), '{}');
       fs.writeFileSync(stamp, JSON.stringify({ mark }));
     })().finally(() => { this.modules = null; });
     await this.modules;
   }
 
-  async startServer(task, cwd) {
+  /** `secrets`: khóa bí mật của dự án, chỉ có khi chính chủ mở bản xem thử và chọn dùng chúng (owner-preview.mjs). */
+  async startServer(task, cwd, { secrets = null } = {}) {
     const how = detectPreview(cwd, this.getProject());
     if (!how) throw new UserError('Công ty chưa biết cách mở trang web của dự án này. Chủ cần khai mục preview trong hồ sơ dự án.');
     this.sweep();
@@ -213,12 +216,12 @@ export class Previews {
     }
     const missing = Object.keys(depsOf(readJson(path.join(cwd, 'package.json')))).filter((name) => !fs.existsSync(path.join(this.root, 'node_modules', name)));
     if (missing.length) entry.notes.push(`Thư viện khai trong package.json nhưng máy chưa cài: ${missing.slice(0, 6).join(', ')}. Trang có thể lỗi vì thiếu chúng.`);
-    if (['.env.local', '.env', '.dev.vars'].some((f) => fs.existsSync(path.join(this.cfg.projectRoot, f)))) entry.notes.push('Bản xem thử chạy KHÔNG có khóa bí mật (.env) của dự án, nên phần cần cơ sở dữ liệu hay đăng nhập thật có thể báo lỗi. Đó không phải lỗi của bài làm.');
+    if (!secrets && ['.env.local', '.env', '.dev.vars'].some((f) => fs.existsSync(path.join(this.cfg.projectRoot, f)))) entry.notes.push('Bản xem thử chạy KHÔNG có khóa bí mật (.env) của dự án, nên phần cần cơ sở dữ liệu hay đăng nhập thật có thể báo lỗi. Đó không phải lỗi của bài làm.');
     const bin = how.kind === 'node' ? path.join(this.root, 'node_modules', how.bin) : null;
     if (bin && !fs.existsSync(bin)) throw new UserError(`Dự án chưa cài ${how.bin.split('/')[0]} nên chưa mở trang được. Ghi điều này vào báo cáo.`);
     const opts = {
       cwd: dir, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...sanitizedEnv(), PORT: String(port), BROWSER: 'none', NEXT_TELEMETRY_DISABLED: '1', FORCE_COLOR: '0' },
+      env: { ...sanitizedEnv(), ...secrets, PORT: String(port), BROWSER: 'none', NEXT_TELEMETRY_DISABLED: '1', FORCE_COLOR: '0' },
     };
     const child = bin ? spawn(process.execPath, [bin, ...how.args.map(fill)], opts) : spawn(fill(how.command), { ...opts, shell: true });
     entry.child = child;
@@ -321,7 +324,7 @@ export class Previews {
     this.swept = true;
     if (!fs.existsSync(this.root)) return;
     for (const name of fs.readdirSync(this.root)) {
-      if (/^t\d+(\.json)?$/.test(name)) {
+      if (/^t(\d+|chu)(\.json)?$/.test(name)) {
         try {
           fs.rmSync(path.join(this.root, name), { recursive: true, force: true });
         } catch { /* còn chương trình giữ file: để lần sau */ }

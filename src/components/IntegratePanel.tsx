@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import type { IntegrationInfo, PushMainInfo } from '@/lib/types';
+import PreviewSection from './PreviewSection';
 
 interface Props {
   kind: 'task' | 'job' | 'epic';
@@ -24,6 +25,7 @@ export default function IntegratePanel({ kind, id }: Props) {
   const onChanged = useCallback(() => setVersion((v) => v + 1), []);
   return (
     <>
+      <PreviewSection kind={kind} id={id} />
       <IntegrateSection kind={kind} id={id} version={version} onChanged={onChanged} />
       <PushMainSection kind={kind} id={id} version={version} onChanged={onChanged} />
     </>
@@ -55,14 +57,14 @@ function IntegrateSection({ kind, id, version, onChanged }: SectionProps) {
     return () => clearTimeout(timer);
   }, [load, version]);
 
-  async function run() {
+  async function run(action: 'integrate' | 'undo' | 'redo' = 'integrate') {
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/integrate/${kind}/${id}`, { method: 'POST' });
+      await api(`/api/${action}/${kind}/${id}`, { method: 'POST' });
       setConfirming(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Đưa vào dự án thất bại.');
+      setError(err instanceof Error ? err.message : 'Không làm được, dự án giữ nguyên.');
       setConfirming(false);
     } finally {
       setBusy(false);
@@ -83,6 +85,31 @@ function IntegrateSection({ kind, id, version, onChanged }: SectionProps) {
             ? <>Đã gộp <code>{done.branch}</code> vào nhánh <code>{done.target}</code> lúc {new Date(done.merged_at).toLocaleString('vi-VN')}{done.commit_id ? <> (commit <code>{done.commit_id.slice(0, 8)}</code>)</> : null}.</>
             : <>{info.reason}</>}
         </p>
+        {error && <p className="error" role="alert">{error}</p>}
+        {info.canUndo && confirming && <p>Dự án trở về như trước khi nhận phần này. Những gì bạn làm sau đó vẫn giữ, và bạn đưa lại được bất cứ lúc nào.</p>}
+        {info.canUndo && (
+          <div className="actions">
+            {confirming ? (
+              <>
+                <button type="button" className="danger" disabled={busy} onClick={() => void run('undo')}>{busy ? 'Đang hoàn tác...' : 'Xác nhận hoàn tác'}</button>
+                <button type="button" className="secondary" disabled={busy} onClick={() => setConfirming(false)}>Thôi</button>
+              </>
+            ) : <button type="button" className="secondary" onClick={() => setConfirming(true)}>Hoàn tác</button>}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  if (info.state === 'undone') {
+    return (
+      <section className="integrate">
+        <h3>Đã hoàn tác</h3>
+        <p>Nhánh <code>{info.target}</code> đã trở về như trước khi nhận phần này.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="actions">
+          <button type="button" className="secondary" disabled={busy} onClick={() => void run('redo')}>{busy ? 'Đang đưa lại...' : 'Đưa lại vào dự án'}</button>
+        </div>
       </section>
     );
   }
@@ -201,7 +228,10 @@ function PushMainSection({ kind, id, version, onChanged }: SectionProps) {
           {info.current && info.current !== target ? <>, không đổi nhánh <code>{info.current}</code> bạn đang mở</> : null}, rồi push lên <code>{remoteRef}</code>. Không force push.
         </p>
       )}
-      {info.state === 'unpushed' && (
+      {info.state === 'unpushed' && info.undone && (
+        <p>GitHub vẫn còn phần bạn đã hoàn tác. Bấm để đưa bản hoàn tác lên (không force push).</p>
+      )}
+      {info.state === 'unpushed' && !info.undone && (
         <p><code>{target}</code> ở máy đã có thay đổi của nhánh này nhưng <code>{remoteRef}</code> chưa có. Bấm để push (không force push).</p>
       )}
       {!canAct && <p className="notice">{info.reason}</p>}

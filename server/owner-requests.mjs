@@ -11,6 +11,7 @@ const JOB_FINISHED = new Set(['done', 'attention', 'failed', 'stopped']);
 export function ownerRequests(epics, jobs, tasks = []) {
   const out = [];
   for (const e of epics) {
+    if (e.status === 'awaiting_plan' && e.approve_at) continue; // đã hẹn giờ chạy: không chờ bạn nữa
     if (EPIC_OWNER_STATUSES.has(e.status)) out.push({ kind: 'epic', id: e.id, title: e.title, status: e.status, who: e.director });
   }
   for (const j of jobs) {

@@ -201,7 +201,8 @@ export function groupWork({
   };
 
   for (const e of epics) {
-    place({ kind: 'epic', id: e.id, title: e.title, status: e.status, who: e.director, at: e.finished_at ?? e.created_at, parent: null }, EPIC_LANE[e.status] ?? { tab: 'active', section: 'working' }, e.finished_at);
+    const timed = e.status === 'awaiting_plan' && Boolean(e.approve_at);
+    place({ kind: 'epic', id: e.id, title: e.title, status: timed ? 'scheduled' : e.status, who: e.director, at: e.finished_at ?? e.created_at, parent: null }, timed ? { tab: 'active', section: 'waiting' } : EPIC_LANE[e.status] ?? { tab: 'active', section: 'working' }, e.finished_at);
   }
   for (const j of jobs) {
     if (j.epic_id !== null) continue;
@@ -209,7 +210,8 @@ export function groupWork({
   }
   for (const t of tasks) {
     if (t.job_id !== null || t.epic_id !== null) continue;
-    place({ kind: 'task', id: t.id, title: t.title, status: t.status, who: t.member, at: t.finished_at ?? t.created_at, parent: null, note: draftNote(t) }, TASK_LANE[t.status] ?? { tab: 'active', section: 'working' }, t.finished_at);
+    const timed = t.status === 'queued' && now > 0 && (t.resume_at ?? 0) > now;
+    place({ kind: 'task', id: t.id, title: t.title, status: timed ? 'scheduled' : t.status, who: t.member, at: t.finished_at ?? t.created_at, parent: null, note: draftNote(t) }, TASK_LANE[t.status] ?? { tab: 'active', section: 'working' }, t.finished_at);
   }
 
   const tabs = {} as Record<WorkTab, WorkSection[]>;

@@ -1,12 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '@/lib/api';
+import { estimateText, nextAt, whenText, type Estimate } from '@/lib/plan-time';
 import { DONE_NOT_OK, EPIC_STATUS_LABEL, JOB_STATUS_LABEL, STATUS_LABEL, TASK_KIND_LABEL, levelLine } from '@/lib/format';
 import type { Epic, Job, Task } from '@/lib/types';
 import { CHILD_PHASE_LABEL, jobPhase, splitByPhase } from '@/lib/work-groups';
 import Doc, { ReportPage } from './Doc';
 import FailurePanel from './FailurePanel';
+import { SentImages } from './ImagePicker';
 import IntegratePanel from './IntegratePanel';
+import PreviewSection from './PreviewSection';
+import WhenPicker from './WhenPicker';
 
 interface Props {
   epic: Epic;
@@ -17,6 +22,9 @@ interface Props {
   onSelectJob: (id: number) => void;
   onSelectTask: (id: number) => void;
   onAct: (action: 'approve-plan' | 'reject-plan' | 'approve-result' | 'reject-result' | 'stop', feedback?: string) => void;
+  /** Hẹn giờ chạy kế hoạch; null là bỏ hẹn. */
+  onSchedule: (runAt: number | null) => void;
+  now: number;
 }
 
 function parseList(value: string | null): string[] {
@@ -32,8 +40,9 @@ function parseList(value: string | null): string[] {
 /** Các trạng thái mà yêu cầu đã có báo cáo của Giám đốc để đọc. */
 const REPORTED = ['awaiting_result', 'done', 'attention'];
 
-export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, selectedTaskId, onSelectJob, onSelectTask, onAct }: Props) {
+export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, selectedTaskId, onSelectJob, onSelectTask, onAct, onSchedule, now }: Props) {
   const [feedback, setFeedback] = useState('');
+  const [clock, setClock] = useState('');
   const active = !['done', 'attention', 'failed', 'stopped', 'rejected'].includes(epic.status);
   const conflicts = parseList(epic.conflict_files);
   const reported = REPORTED.includes(epic.status) && Boolean(epic.final_report);
@@ -58,20 +67,31 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
         </div>
         {epic.status === 'done' && epic.verdict === 'attention'
           ? <span className="chip epic-attention">{DONE_NOT_OK}</span>
-          : <span className={`chip epic-${epic.status}`}>{EPIC_STATUS_LABEL[epic.status]}</span>}
+          : <span className={`chip epic-${epic.status}`}>{epic.status === 'awaiting_plan' && epic.approve_at ? 'Đã hẹn giờ' : EPIC_STATUS_LABEL[epic.status]}</span>}
       </div>
 
       {showError && <p className={epic.status === 'attention' || epic.status === 'rejected' ? 'notice' : 'error'}>{epic.error}</p>}
       {conflicts.length > 0 && <p className="notice">File xung đột khi ghép kết quả các team: {conflicts.join(', ')}.</p>}
 
+      {epic.approve_at && ['planning', 'awaiting_plan'].includes(epic.status) && now > 0 && (
+        <p className="notice">
+          Đã hẹn: các team tự bắt đầu lúc <strong>{whenText(epic.approve_at, now)}</strong>, không chờ bạn duyệt. Máy tính phải bật; lỡ giờ thì chạy ngay khi mở lại.{' '}
+          <button type="button" className="linklike" onClick={() => onSchedule(null)}>Bỏ hẹn</button>
+        </p>
+      )}
+
       {epic.status === 'awaiting_plan' && (
         <section className="gate">
-          <h3>Kế hoạch đang chờ bạn duyệt</h3>
+          <h3>{epic.approve_at ? 'Kế hoạch đã sẵn sàng' : 'Kế hoạch đang chờ bạn duyệt'}</h3>
           {epic.plan_summary && <ReportPage text={epic.plan_summary} title="Kế hoạch thực hiện" byline={`Giám đốc ${epic.director} trình bạn duyệt`} />}
           <p className="muted">Các team chưa làm gì cho đến khi bạn duyệt. Từ chối thì Giám đốc lập lại theo nhận xét của bạn (tối đa 2 lần).</p>
+          <PlanCost epicId={epic.id} />
+          {!epic.approve_at && <WhenPicker value={clock} onChange={setClock} />}
           <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={3} placeholder="Nhận xét nếu bạn muốn Giám đốc sửa kế hoạch" />
           <div className="actions">
-            <button type="button" onClick={() => onAct('approve-plan')}>Duyệt kế hoạch</button>
+            {clock && !epic.approve_at
+              ? <button type="button" onClick={() => { const at = nextAt(clock, Date.now()); if (at) onSchedule(at); }}>Duyệt, chạy lúc {clock}</button>
+              : <button type="button" onClick={() => onAct('approve-plan')}>{epic.approve_at ? 'Chạy luôn bây giờ' : 'Duyệt kế hoạch'}</button>}
             <button type="button" className="danger" disabled={feedback.trim().length < 5} onClick={() => { onAct('reject-plan', feedback); setFeedback(''); }}>Từ chối, lập lại</button>
           </div>
         </section>
@@ -81,6 +101,7 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
         <section className="gate">
           <h3>Kết quả đang chờ bạn duyệt</h3>
           {report}
+          {epic.merge_branch && <PreviewSection kind="epic" id={epic.id} />}
           {epic.merge_branch && (
             <p className="muted">Mã đã ghép nằm ở nhánh <code>{epic.merge_branch}</code> (chưa push). Xem bằng <code>git diff {epic.base_commit?.slice(0, 8) ?? 'main'} {epic.merge_branch}</code>.</p>
           )}
@@ -158,6 +179,7 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
       <details className="group">
         <summary>Yêu cầu bạn đã viết</summary>
         <p className="owner-words">{epic.prompt}</p>
+        <SentImages images={epic.images} />
         {epic.acceptance && (
           <>
             <h4>{epic.auto_brief ? 'Giám đốc sẽ kiểm tra theo' : 'Tiêu chí hoàn thành'}</h4>
@@ -174,4 +196,16 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
       )}
     </div>
   );
+}
+
+/** Kế hoạch này có thể ăn bao nhiêu hạn mức, tính theo số việc trong kế hoạch và các việc trước đây. */
+function PlanCost({ epicId }: { epicId: number }) {
+  const [plan, setPlan] = useState<Estimate | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api<{ plan: Estimate | null }>(`/api/estimate?epic=${epicId}`).then((r) => { if (alive) setPlan(r.plan); }).catch(() => {});
+    return () => { alive = false; };
+  }, [epicId]);
+  const text = estimateText(plan);
+  return text ? <p className="muted">{text}</p> : null;
 }

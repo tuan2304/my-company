@@ -257,6 +257,15 @@ Tab **"Mẫu & lịch"** và ô **"Dùng mẫu có sẵn"** trong các form giao
 
 Tab **"Báo cáo"** (và `GET /api/report?week=2026-W45`, thêm `&format=md` để tải Markdown). Tuần theo chuẩn ISO (thứ Hai đến Chủ nhật, giờ máy); việc tính vào tuần chứa lúc nó kết thúc. Báo cáo chỉ đọc dữ liệu đã có nên không tốn hạn mức: số việc xong, bị trả bài, lỗi, thời gian chạy, token, theo từng team và từng người (xếp hạng "ai làm nhiều nhất" chỉ tính việc làm của nhân viên; lượt lập kế hoạch và duyệt bài của Trưởng nhóm, Giám đốc đếm riêng), so với tuần trước, cùng mức dùng hạn mức. "Giá API ước tính" chỉ để so sánh giữa các team, bạn dùng gói đăng ký nên không bị tính khoản đó. Mức dùng hạn mức được ghi từ khi có chức năng này (mỗi 10 phút một mẫu, và luôn ghi lúc chạm trần hoặc hết chặn), nên các tuần trước đó hiện "chưa có dữ liệu hạn mức".
 
+### Xem thử, hoàn tác, gửi ảnh, hẹn giờ, việc nhỏ
+
+- **Xem thử** (ở yêu cầu đang chờ duyệt kết quả, và ở mọi việc đã xong): chạy trang web từ nhánh của việc đó trong một thư mục riêng, mỗi lúc một bản, tự tắt sau một giờ. Mặc định không có khóa bí mật của dự án; đánh dấu ô "Dùng dữ liệu thật" thì các file `.env` được truyền cho chương trình chạy trang (không chép ra đâu), và thao tác trên trang có thể sửa dữ liệu thật. Từ điện thoại, bản xem thử đi qua cổng HTTPS riêng 8443 của Tailscale (cổng nội bộ 4312, đổi bằng `COMPANY_PREVIEW_PORT`) và chỉ mở được bằng link có mã dùng cho đúng bản đó.
+- **Hoàn tác**: gỡ một lần "Đưa vào dự án" bằng `git revert`, giữ nguyên những gì bạn làm sau đó. File đã được sửa chồng lên thì từ chối và dự án giữ nguyên. Bấm "Đưa lại vào dự án" để lấy lại. Phần đã push thì có nút push bản hoàn tác.
+- **Gửi ảnh**: tối đa 5 ảnh, thu nhỏ ngay trên máy bạn, lưu ở `data/anh-chu`. Giám đốc, Trưởng nhóm và nhân viên của đúng việc đó đọc được.
+- **Ước tính hạn mức**: lấy từ lịch sử của chính công ty (các mẫu hạn mức và chi phí những việc trước). Chưa đủ lịch sử thì không hiện số.
+- **Hẹn giờ**: chọn lúc giao việc, hoặc lúc duyệt kế hoạch. Hẹn từ lúc giao thì Giám đốc lập kế hoạch ngay và công ty tự bắt đầu vào giờ đó, không chờ duyệt. Máy phải bật; lỡ giờ thì chạy khi mở lại app.
+- **Việc nhỏ, làm nhanh**: AI chọn một nhân viên hợp việc rồi giao thẳng, không có kế hoạch và lượt duyệt. Việc trông lớn thì công ty hỏi lại bạn.
+
 ### Dùng từ xa bằng điện thoại (Tailscale + PIN)
 
 Mặc định công ty chỉ nghe ở `127.0.0.1` nên chỉ trình duyệt trên chính máy này vào được. Muốn duyệt kế hoạch hoặc xem tiến độ từ điện thoại, dùng **Tailscale** (mạng riêng, HTTPS có sẵn). Từ xa có thể duyệt việc rồi chạy mã trên máy bạn, nên có hai lớp chắn: chỉ thiết bị trong mạng Tailscale của bạn tới được, và phải nhập **PIN**.

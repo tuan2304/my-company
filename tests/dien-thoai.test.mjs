@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { findTailscale, readStatus } from '../bin/dien-thoai.mjs';
+import { readStatus } from '../bin/dien-thoai.mjs';
 import { loadConfig, savedRemoteHost, saveRemoteHost } from '../server/config.mjs';
+import { findTailscale } from '../server/tailscale.mjs';
 import { removeDir, tmpDir } from './helpers.mjs';
 
 test('đọc trạng thái Tailscale: tên máy bỏ dấu chấm cuối, chỉ lấy điện thoại', () => {

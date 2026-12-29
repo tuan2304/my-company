@@ -6,8 +6,12 @@ import { openDb } from './db.mjs';
 import { runDoctor } from './doctor.mjs';
 import { detectEngines } from './engines/index.mjs';
 import { ensureDirs } from './config.mjs';
-import { inspect as inspectIntegration, inspectPush, integrate as integrateIntoProject, pushToMain } from './integrate.mjs';
+import { inspect as inspectIntegration, inspectPush, integrate as integrateIntoProject, pushToMain, redo, undo } from './integrate.mjs';
 import { inspectEpicFailure, recoverEpic } from './epic-recovery.mjs';
+import { estimateQuota } from './estimate.mjs';
+import { MAX_IMAGES_BODY, readImage, saveImages } from './owner-images.mjs';
+import { OwnerPreview } from './owner-preview.mjs';
+import { quickTask } from './quick.mjs';
 import { inspectFailure, recoverTask } from './recovery.mjs';
 import { loginPage } from './login-page.mjs';
 import { loadProject } from './project.mjs';
@@ -47,13 +51,21 @@ function setBaseHeaders(res) {
   res.setHeader('x-content-type-options', 'nosniff');
 }
 
-function readJson(req) {
+/** Giờ hẹn chạy (mili giây) do giao diện gửi; trống nghĩa là chạy ngay. */
+function readRunAt(value) {
+  if (value === undefined || value === null) return null;
+  const at = Number(value);
+  if (!Number.isFinite(at) || at < Date.now() - 60_000 || at > Date.now() + 7 * 24 * 3600_000) throw new UserError('Giờ hẹn phải nằm trong 7 ngày tới.');
+  return Math.round(at);
+}
+
+function readJson(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY) {
+      if (size > limit) {
         reject(new UserError('Nội dung gửi lên quá lớn.'));
         req.destroy();
         return;
@@ -138,6 +150,8 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
     clock: cfg.clock ?? Date.now,
   });
   pushService.start();
+
+  const ownerPreview = new OwnerPreview({ cfg, store, previews: runner.previews, getProject: () => config.project, log, ...(cfg.previewServe ? { serve: cfg.previewServe } : {}) });
 
   const sseClients = new Set();
   const push = (type, data) => {
@@ -449,6 +463,58 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       }
     }
 
+    // ---- Hoàn tác một lần đưa vào dự án, và đưa lại ----
+    const undoMatch = pathname.match(/^\/api\/(undo|redo)\/(task|job|epic)\/(\d+)$/);
+    if (undoMatch && method === 'POST') {
+      const [, action, kind] = undoMatch;
+      const id = Number(undoMatch[3]);
+      const result = await (action === 'undo' ? undo : redo)({ store, projectRoot: cfg.projectRoot, kind, id });
+      if (!result.ok) return sendJson(res, 409, { error: result.error, state: result.state });
+      push('integrated', { kind, id });
+      return sendJson(res, 200, result);
+    }
+
+    // ---- Xem thử trang web của một nhánh trước khi nhận ----
+    if (method === 'GET' && pathname === '/api/preview') return sendJson(res, 200, ownerPreview.status({ remote: ctx.remote }));
+    if (method === 'POST' && pathname === '/api/preview/close') {
+      await ownerPreview.close();
+      return sendJson(res, 200, ownerPreview.status({ remote: ctx.remote }));
+    }
+    const previewMatch = pathname.match(/^\/api\/preview\/(task|job|epic)\/(\d+)$/);
+    if (previewMatch && method === 'POST') {
+      reload();
+      const body = await readJson(req);
+      await ownerPreview.open(previewMatch[1], Number(previewMatch[2]), { secrets: body.secrets === true });
+      return sendJson(res, 202, ownerPreview.status({ remote: ctx.remote }));
+    }
+
+    // Ảnh chủ gửi kèm lời giao việc.
+    const imageMatch = pathname.match(/^\/api\/images\/([0-9a-f]{16})\/(anh-\d\.(?:jpg|png|webp))$/);
+    if (imageMatch && method === 'GET') {
+      const image = readImage(cfg.dataDir, imageMatch[1], imageMatch[2]);
+      if (!image) return sendJson(res, 404, { error: 'Không có ảnh này.' });
+      res.writeHead(200, { 'content-type': image.type, 'cache-control': 'private, max-age=86400' });
+      res.end(image.bytes);
+      return undefined;
+    }
+
+    // Ước tính hạn mức từ lịch sử (null = chưa đủ dữ liệu).
+    if (method === 'GET' && pathname === '/api/estimate') {
+      const epicId = Number(url.searchParams.get('epic')) || null;
+      return sendJson(res, 200, epicId
+        ? { plan: estimateQuota({ store, kind: 'plan', teamJobs: store.epicJobs(epicId).length }) }
+        : { quick: estimateQuota({ store, kind: 'quick' }), epic: estimateQuota({ store, kind: 'epic' }) });
+    }
+
+    // Việc nhỏ: giao thẳng cho một nhân viên, không qua kế hoạch và lượt duyệt.
+    if (method === 'POST' && pathname === '/api/quick') {
+      reload();
+      const body = await readJson(req, MAX_IMAGES_BODY);
+      const runAt = readRunAt(body.runAt);
+      const result = await quickTask(runner, { prompt: body.prompt, images: saveImages(cfg.dataDir, body.images), runAt, force: body.force === true });
+      return sendJson(res, result.big ? 200 : 201, result);
+    }
+
     // ---- Push lên main: gộp nhánh vào main (không đổi nhánh đang mở) rồi git push origin main, chỉ khi người dùng bấm ----
     const pushMainMatch = pathname.match(/^\/api\/push-main\/(task|job|epic)\/(\d+)$/);
     if (pushMainMatch) {
@@ -470,12 +536,13 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
 
     if (method === 'POST' && pathname === '/api/epics') {
       reload();
-      const body = await readJson(req);
-      const epic = await runner.epics.create({ title: body.title, prompt: body.prompt, acceptance: body.acceptance });
+      const body = await readJson(req, MAX_IMAGES_BODY);
+      const runAt = readRunAt(body.runAt);
+      const epic = await runner.epics.create({ title: body.title, prompt: body.prompt, acceptance: body.acceptance, images: saveImages(cfg.dataDir, body.images), runAt });
       return sendJson(res, 201, { epic });
     }
 
-    const epicMatch = pathname.match(/^\/api\/epics\/(\d+)(?:\/(approve-plan|reject-plan|approve-result|reject-result|stop|recovery|recover))?$/);
+    const epicMatch = pathname.match(/^\/api\/epics\/(\d+)(?:\/(approve-plan|schedule-plan|reject-plan|approve-result|reject-result|stop|recovery|recover))?$/);
     if (epicMatch) {
       const id = Number(epicMatch[1]);
       const action = epicMatch[2];
@@ -494,6 +561,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       if (method === 'POST' && action) {
         const body = await readJson(req);
         if (action === 'approve-plan') await runner.epics.approvePlan(id);
+        else if (action === 'schedule-plan') runner.epics.schedulePlan(id, readRunAt(body.runAt));
         else if (action === 'reject-plan') runner.epics.rejectPlan(id, body.feedback);
         else if (action === 'approve-result') await runner.epics.approveResult(id);
         else if (action === 'reject-result') runner.epics.rejectResult(id, body.feedback);
@@ -730,6 +798,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       log(`Không mở được cổng từ xa ${cfg.remotePort}: ${err.message}. Truy cập từ xa chưa bật.`);
     }
   }
+  if (remotePort) await ownerPreview.listen().catch((err) => log(`Không mở được cổng xem thử ${cfg.previewPort}: ${err.message}. Điện thoại chưa xem thử được.`));
   if (!cfg.projectProblem) {
     runner.start();
     scheduler.start();
@@ -742,6 +811,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
     // Chờ các tiến trình con thoát và ghi xong trạng thái trước khi đóng cơ sở dữ liệu.
     scheduler.stop();
     await runner.shutdown();
+    await Promise.race([ownerPreview.shutdown(), new Promise((r) => { setTimeout(r, 5000).unref?.(); })]);
     await pushService.stop();
     for (const client of sseClients) client.end();
     for (const srv of [server, remoteServer]) {
@@ -755,5 +825,5 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
     if (sharedStore !== store) sharedStore.close();
   }
 
-  return { server, remoteServer, runner, store, scheduler, auth, pushService, port: actualPort, remotePort, url: `http://localhost:${actualPort}`, close, reload };
+  return { server, remoteServer, runner, store, scheduler, auth, pushService, ownerPreview, port: actualPort, remotePort, url: `http://localhost:${actualPort}`, close, reload };
 }

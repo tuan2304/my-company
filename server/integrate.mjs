@@ -80,7 +80,12 @@ export async function inspect({ store, projectRoot, kind, id }) {
 
   const ancestor = await gitResult(projectRoot, ['merge-base', '--is-ancestor', branch, 'HEAD']);
   if (ancestor.code === 0) {
-    return { ...withTarget, state: 'integrated', reason: `Nhánh ${target} đã có mọi thay đổi của nhánh này.` };
+    const here = store.integrationAt(kind, id, target);
+    if (here?.undo_commit && await isAncestor(projectRoot, here.undo_commit, 'HEAD')) {
+      return { ...withTarget, integration: here, state: 'undone', reason: `Đã hoàn tác: nhánh ${target} không còn phần này.` };
+    }
+    const canUndo = Boolean(here?.commit_id && !here.undo_commit && await isAncestor(projectRoot, here.commit_id, 'HEAD'));
+    return { ...withTarget, integration: here ?? last, canUndo, state: 'integrated', reason: `Nhánh ${target} đã có mọi thay đổi của nhánh này.` };
   }
 
   for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
@@ -179,7 +184,14 @@ export async function inspectPush({ store, projectRoot, kind, id }) {
 
   const tracking = `refs/remotes/${PUSH_REMOTE}/${target}`;
   const remoteSha = await refSha(projectRoot, tracking);
-  if (remoteSha && await isAncestor(projectRoot, branch, tracking)) {
+  // Đã hoàn tác ở máy: GitHub đang có phần cũ thì cho push phần hoàn tác lên; GitHub chưa có gì thì không có gì để push.
+  const here = store.integrationAt(kind, id, target);
+  const undone = Boolean(here?.undo_commit && await isAncestor(projectRoot, here.undo_commit, `refs/heads/${target}`));
+  if (undone && (!remoteSha || !(await isAncestor(projectRoot, branch, tracking)) || await isAncestor(projectRoot, here.undo_commit, tracking))) {
+    return { ...withTarget, state: 'missing', reason: `Đã hoàn tác, không có gì để push lên ${target}.` };
+  }
+  if (!undone && remoteSha && await isAncestor(projectRoot, branch, tracking)
+    && !(here?.commit_id && await isAncestor(projectRoot, here.commit_id, `refs/heads/${target}`) && !(await isAncestor(projectRoot, here.commit_id, tracking)))) {
     return { ...withTarget, state: 'pushed', commit: remoteSha, reason: `${PUSH_REMOTE}/${target} đã có mọi thay đổi của nhánh này.` };
   }
   // GitHub có commit mà main ở máy chưa có: gộp xong cũng không push được (git từ chối), nên chặn từ trước khi gộp.
@@ -188,7 +200,7 @@ export async function inspectPush({ store, projectRoot, kind, id }) {
   }
 
   if (await isAncestor(projectRoot, branch, `refs/heads/${target}`)) {
-    return { ...withTarget, state: 'unpushed', commit: await refSha(projectRoot, `refs/heads/${target}`), reason: null };
+    return { ...withTarget, state: 'unpushed', undone, commit: await refSha(projectRoot, `refs/heads/${target}`), reason: null };
   }
 
   const files = ((await git(projectRoot, ['diff', '--name-only', `refs/heads/${target}...${branch}`], { allowFail: true })) ?? '').split('\n').map((s) => s.trim()).filter(Boolean);
@@ -284,6 +296,43 @@ export function pushToMain({ store, projectRoot, kind, id, now = Date.now(), tim
     return { ok: true, target, commit: await refSha(projectRoot, `refs/heads/${target}`), merged };
   });
 }
+
+/**
+ * "Hoàn tác" một lần đưa vào dự án (và "Đưa lại" sau khi hoàn tác). Dùng git revert nên không xóa lịch sử, không đụng tới những gì bạn
+ * làm sau đó; phần bạn đã sửa chồng lên thì git báo xung đột và mọi thứ giữ nguyên. Không push.
+ */
+function reverting({ store, projectRoot, kind, id, now = Date.now() }, redo) {
+  return serialized(async () => {
+    const info = await inspect({ store, projectRoot, kind, id });
+    const bad = (error, state = info.state) => ({ ok: false, error, state });
+    if (redo ? info.state !== 'undone' : !(info.state === 'integrated' && info.canUndo)) {
+      return bad(redo ? 'Phần này chưa bị hoàn tác.' : 'Không hoàn tác được: công ty không có ghi nhận lần đưa vào nào ở nhánh đang mở (có thể bạn đã gộp bằng tay).');
+    }
+    for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
+      if (await gitPathExists(projectRoot, name)) return bad('Thư mục dự án đang dở một thao tác git. Hãy hoàn tất hoặc hủy nó trước.', 'blocked');
+    }
+    const dirty = parsePorcelainZ((await git(projectRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=no'], { raw: true })) ?? '');
+    if (dirty.length) return bad(`Thư mục dự án đang có ${dirty.length} file thay đổi chưa commit. Hãy commit hoặc cất chúng đi trước.`, 'blocked');
+
+    const commit = redo ? info.integration.undo_commit : info.integration.commit_id;
+    const parents = ((await git(projectRoot, ['rev-list', '--parents', '-n', '1', commit], { allowFail: true })) ?? '').split(' ').length - 1;
+    const result = await gitResult(projectRoot, [...GIT_IDENTITY, 'revert', '--no-edit', ...(parents > 1 ? ['-m', '1'] : []), commit]);
+    if (result.code !== 0) {
+      await gitResult(projectRoot, ['revert', '--abort']);
+      const clash = /conflict/i.test(result.stdout + result.stderr);
+      return bad(clash ? 'Có file đã được sửa tiếp sau lần đưa vào nên không tự gỡ ra được. Thư mục dự án giữ nguyên như trước.' : `Không làm được, thư mục dự án giữ nguyên: ${(result.stderr || result.stdout).trim()}`, 'failed');
+    }
+    const message = `company: ${redo ? 'đưa lại' : 'hoàn tác'} ${info.branch} (${kind} #${id}: ${info.title})`;
+    await gitResult(projectRoot, [...GIT_IDENTITY, 'commit', '--amend', '--no-verify', '-m', message]);
+    const made = await git(projectRoot, ['rev-parse', 'HEAD']);
+    if (redo) store.addIntegration({ kind, refId: id, branch: info.branch, target: info.target, commitId: made, now });
+    else store.markUndone(info.integration.id, made);
+    return { ok: true, target: info.target, commit: made };
+  });
+}
+
+export const undo = (args) => reverting(args, false);
+export const redo = (args) => reverting(args, true);
 
 /** Thực hiện việc gộp. Trả về { ok: true, ... } hoặc { ok: false, error, state }. */
 export function integrate({ store, projectRoot, kind, id, now = Date.now() }) {

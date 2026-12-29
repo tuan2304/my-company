@@ -26,13 +26,19 @@ const NESTED_SESSION_ENV = [
   'CLAUDE_AGENT_SDK_VERSION',
 ];
 
+/**
+ * Giao diện của công ty chạy bằng Next.js, và nó tự đặt các biến này trong tiến trình. Lọt sang việc của dự án thì hỏng: NODE_ENV=production
+ * làm `next dev` trả lỗi 500 cho mọi trang và làm test React không chạy.
+ */
+const OWN_RUNTIME_ENV = /^(NODE_ENV|TURBOPACK|NEXT_RUNTIME|NEXT_DEPLOYMENT_ID|NEXT_PHASE|__NEXT_.*)$/;
+
 /** Môi trường cho tiến trình `claude` con: bỏ biến tính tiền API và biến phiên lồng nhau. */
 export function sanitizedEnv(base = process.env) {
   const drop = new Set([...BILLING_ENV, ...NESTED_SESSION_ENV]);
   const env = {};
   for (const [key, value] of Object.entries(base)) {
     if (value === undefined) continue;
-    if (drop.has(key.toUpperCase())) continue;
+    if (drop.has(key.toUpperCase()) || OWN_RUNTIME_ENV.test(key)) continue;
     env[key] = value;
   }
   return env;

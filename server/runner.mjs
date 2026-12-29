@@ -13,6 +13,7 @@ import { buildLeadSystemPrompt, Jobs } from './jobs.mjs';
 import { looksLikeQuotaText, nextRetryAt, parseRateLimitEvent } from './quota.mjs';
 import { Previews } from './preview.mjs';
 import { ANSWER_MAX_TURNS, Questions } from './questions.mjs';
+import { imagesOf, imagesPrompt, IMAGES_DIR } from './owner-images.mjs';
 import { extractLinks, openReference, referencePrompt } from './reference.mjs';
 import { gateBypassed, resetGate, resolveRequiredSkills, SKILL_PREFIX } from './skill-gate.mjs';
 import { composeSkillPack } from './skills.mjs';
@@ -422,9 +423,9 @@ export class Runner extends EventEmitter {
    * Tạo một việc "làm" cho nhân viên: dùng cho việc lẻ do bạn giao và việc con do Trưởng nhóm giao.
    * `levelBy`: ai chọn độ khó khi không để "auto": "user" (bạn, không bao giờ tự nâng model) hay "lead" (Trưởng nhóm, đoán thấp thì được nâng).
    */
-  createWork({ found, title, prompt, acceptance = '', level = 'auto', levelBy = 'user', jobId = null, files = null, skillSet = null }) {
+  createWork({ found, title, prompt, acceptance = '', level = 'auto', levelBy = 'user', jobId = null, files = null, skillSet = null, images = null, runAt = null }) {
     const auto = level === 'auto';
-    const task = this.store.createTask({
+    let task = this.store.createTask({
       title,
       prompt,
       acceptance,
@@ -446,6 +447,8 @@ export class Runner extends EventEmitter {
         ? `Giao việc cho ${found.member.name} (${found.role.title}). Độ khó sẽ được hệ thống tự đánh giá.`
         : `Giao việc cho ${found.member.name} (${found.role.title}), độ khó ${LEVELS[level].label}: ${task.model}, suy luận ${task.effort}.`,
     );
+    if (images || runAt) task = this.store.updateTask(task.id, { images, resume_at: runAt });
+    if (runAt) this.log(task.id, 'system', `Chủ hẹn chạy lúc ${new Date(runAt).toLocaleString('vi-VN')}.`);
     this.emit('task', task);
     return task;
   }
@@ -507,7 +510,7 @@ export class Runner extends EventEmitter {
   }
 
   /** Nhận một việc lẻ cho một nhân viên. Báo lỗi ngay nếu tên, dự án hoặc tải không hợp lệ. */
-  async submit({ title, prompt, acceptance = '', member, level = 'auto' }) {
+  async submit({ title, prompt, acceptance = '', member, level = 'auto', levelBy = 'user', images = null, runAt = null }) {
     if (level !== 'auto' && !Object.hasOwn(LEVELS, level)) {
       throw new UserError(`Độ khó "${level}" không hợp lệ. Chọn auto (tự đánh giá), easy, normal hoặc hard.`);
     }
@@ -532,7 +535,7 @@ export class Runner extends EventEmitter {
       throw new UserError(err.message, { cause: err });
     }
     this.checkCapacity(found);
-    const task = this.createWork({ found, title: cleanTitle, prompt: cleanPrompt, acceptance: String(acceptance), level });
+    const task = this.createWork({ found, title: cleanTitle, prompt: cleanPrompt, acceptance: String(acceptance), level, levelBy, images, runAt });
     this.schedule();
     return task;
   }
@@ -580,9 +583,7 @@ export class Runner extends EventEmitter {
    * nhân viên hay Trưởng nhóm viết: agent không tự chọn được trang để mở. Làm tiếp phiên cũ thì chỉ mở link mới trong lời dặn.
    */
   async ownerReferences(task, { resume, feedback = '' }) {
-    const job = task.job_id ? this.store.getJob(task.job_id) : null;
-    const epicId = job?.epic_id ?? task.epic_id;
-    const source = (epicId ? this.store.getEpic(epicId) : null) ?? job ?? (task.kind === 'work' ? task : null);
+    const { source, job, epicId } = this.ownerWords(task);
     // Tiêu đề và tiêu chí do Giám đốc đặt (auto_brief) không phải lời chủ: không lấy link trong đó.
     const original = !source ? [] : source.auto_brief ? [source.prompt] : [source.title, source.prompt, source.acceptance ?? ''];
     const links = extractLinks(...(resume ? [] : original), task.owner_guidance ?? '', feedback);
@@ -597,6 +598,13 @@ export class Runner extends EventEmitter {
       else this.log(task.id, first ? 'job' : 'warn', `Không xem được trang tham khảo ${r.url}: ${r.error}.`);
     }
     return refs;
+  }
+
+  /** Lời gốc của chủ mà lượt này đang phục vụ: yêu cầu, việc lớn, hoặc việc giao thẳng. */
+  ownerWords(task) {
+    const job = task.job_id ? this.store.getJob(task.job_id) : null;
+    const epicId = job?.epic_id ?? task.epic_id;
+    return { job, epicId, source: (epicId ? this.store.getEpic(epicId) : null) ?? job ?? (task.kind === 'work' ? task : null) };
   }
 
   setManualPause(value) {
@@ -975,6 +983,12 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       prompt = `${prompt}\n\n${referencePrompt(refs, base)}`;
     }
 
+    const pictures = resume ? null : imagesOf(this.cfg.dataDir, this.ownerWords(task).source);
+    if (pictures) {
+      fs.cpSync(pictures.dir, path.join(ensureScratchDir(task.worktree), IMAGES_DIR), { recursive: true });
+      prompt = `${prompt}\n\n${imagesPrompt(pictures.files, path.join(SCRATCH_DIR, IMAGES_DIR))}`;
+    }
+
     if (this.abortIfStopped(task.id, state)) return undefined;
     // Câu trả lời cho câu hỏi đã gửi (nếu có) đi kèm lời nhắc. Chỉ đánh dấu "đã giao" sau khi chắc chắn sắp chạy.
     const answers = this.questions.deliveryPrompt(task.id);
@@ -1109,6 +1123,11 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     if (refs.length) {
       prompt = `${prompt}\n\n${referencePrompt(refs, path.join(this.cfg.dataDir, 'tham-khao'))}`;
       if (!review) prompt += '\nNgười nhận việc cũng tự động được đưa các ảnh này. Trong mô tả việc, hãy nói rõ cần học điểm nào ở trang đó (bố cục, màu, chuyển động...), đừng chỉ ghi "làm giống trang mẫu".';
+    }
+    const pictures = resume ? null : imagesOf(this.cfg.dataDir, this.ownerWords(task).source);
+    if (pictures) {
+      reads.push(pictures.dir);
+      prompt = `${prompt}\n\n${imagesPrompt(pictures.files, pictures.dir, { planning: !review })}`;
     }
 
     const mcpTools = this.toolsFor(task.kind).map((t) => t.name);

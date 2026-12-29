@@ -43,6 +43,10 @@ export interface Epic {
   /** 1 = bạn chỉ viết mô tả, tên và tiêu chí do Giám đốc đặt. */
   auto_brief: number;
   director: string;
+  /** Ảnh bạn gửi kèm (JSON { dir, files }). */
+  images?: string | null;
+  /** Giờ hẹn tự chạy kế hoạch, không chờ bạn duyệt. */
+  approve_at?: number | null;
   status: EpicStatus;
   contract: string | null;
   plan_summary: string | null;
@@ -199,6 +203,7 @@ export interface Task {
   cache_creation_tokens: number;
   est_cost_usd: number;
   resume_at: number | null;
+  images?: string | null;
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
@@ -392,7 +397,7 @@ export interface WeeklyReport {
   };
 }
 
-export type IntegrationState = 'not_ready' | 'missing' | 'integrated' | 'blocked' | 'conflict' | 'ready' | 'failed';
+export type IntegrationState = 'not_ready' | 'missing' | 'integrated' | 'undone' | 'blocked' | 'conflict' | 'ready' | 'failed';
 
 /** Kết quả xem trước "Đưa vào dự án" (GET /api/integrate/...). */
 export interface IntegrationInfo {
@@ -407,6 +412,8 @@ export interface IntegrationInfo {
   stat: string;
   conflictFiles: string[];
   dirtyFiles: string[];
+  /** Bấm "Hoàn tác" được không (chỉ khi chính công ty đã đưa vào nhánh đang mở). */
+  canUndo?: boolean;
   integration: { branch: string; target: string; commit_id: string | null; merged_at: number } | null;
 }
 
@@ -427,6 +434,21 @@ export interface PushMainInfo {
   conflictFiles: string[];
   dirtyFiles: string[];
   commit: string | null;
+  /** Phần sắp push là phần hoàn tác. */
+  undone?: boolean;
+}
+
+/** Bản xem thử đang mở (GET /api/preview). Cả công ty chỉ mở một bản mỗi lúc. */
+export interface PreviewInfo {
+  /** Dự án có trang web mà công ty biết cách mở. */
+  possible: boolean;
+  state: 'none' | 'starting' | 'ready' | 'failed';
+  kind?: 'task' | 'job' | 'epic';
+  id?: number;
+  title?: string;
+  url?: string | null;
+  error?: string | null;
+  notes: string[];
 }
 
 export interface FailureOption {

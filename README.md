@@ -16,6 +16,10 @@ Dùng Claude Code cho việc lớn, bạn phải ngồi canh từng phiên, tự
 
 - **Một ô để giao việc.** Không cần tiêu đề, tiêu chí hay chọn người. Giám đốc lo hết.
 - **Làm song song.** Mỗi nhân viên một nhánh git riêng, không đụng tới code bạn đang viết dở.
+- **Gửi ảnh để chỉ chỗ sửa.** Chụp màn hình, khoanh đỏ chỗ cần sửa rồi gửi kèm, từ máy tính hoặc điện thoại.
+- **Xem thử trước khi nhận, không ưng thì hoàn tác.** Mở trang với phần vừa làm mà dự án chưa thay đổi gì; nhận rồi vẫn trả lại như cũ được.
+- **Việc nhỏ thì làm nhanh.** Giao thẳng cho một nhân viên, bỏ qua bước lập kế hoạch và duyệt.
+- **Biết trước tốn bao nhiêu, và hẹn giờ chạy.** Ước tính hạn mức từ chính các việc bạn đã giao; để dành việc nặng cho ban đêm.
 - **Gửi link để làm theo.** Dán link một trang web bạn thích, công ty tự mở xem rồi đưa cho cả team.
 - **Tự bấm thử như khách.** Nhân viên mở trang của dự án, bấm nút, nhập chữ, chụp ảnh ở cỡ máy tính và điện thoại.
 - **Đúng người đúng model.** Việc dễ dùng Haiku, bình thường dùng Sonnet, khó dùng Opus, tự chấm ở từng bước.

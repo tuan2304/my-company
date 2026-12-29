@@ -76,52 +76,49 @@ export function parseTriage(text) {
 
 const FALLBACK_REASON = 'Không đánh giá được độ khó bằng AI nên chọn mức theo mô tả việc.';
 
-/** Trả về { level, reason, ok, usage, costUsd }. Không bao giờ ném lỗi. */
-export function triageTask({ cfg, engine: given = null, task, role, project, cwd, onChild, timeoutMs = 60_000 }) {
+/** Hỏi AI một câu ngắn, một lượt, không công cụ. Trả về { result, isError, usage, costUsd } hoặc null. Không bao giờ ném lỗi. */
+export function askOnce({ cfg, engine, system, prompt, cwd, onChild, timeoutMs = 60_000 }) {
   return new Promise((resolve) => {
-    let settled = false;
     let stdout = '';
-    let child = null;
-    let timer = null;
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve({ usage: {}, costUsd: 0, ...value });
-    };
-    const fallback = () => ({ level: guessLevel(task), reason: FALLBACK_REASON, ok: false });
-
-    let engine;
+    let child;
     try {
-      engine = given ?? getEngine(cfg);
-      // Engine mà mỗi lần gọi đã tốn nhiều hạn mức nền (agy ~8 nghìn token) thì không đánh giá bằng AI: đoán theo mô tả.
-      if (!engine.capabilities.triage) return finish({ level: guessLevel(task), reason: `Engine ${engine.id} không tự đánh giá độ khó (tiết kiệm hạn mức) nên chọn mức theo mô tả việc.`, ok: false });
       const { bin, prefix } = engine.command(cfg);
-      child = spawn(bin, [...prefix, ...engine.triageArgs(RUBRIC)], {
-        cwd, env: engine.env(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
-      });
+      child = spawn(bin, [...prefix, ...engine.triageArgs(system)], { cwd, env: engine.env(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     } catch {
-      return finish(fallback());
+      return resolve(null);
     }
     onChild?.(child);
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       child.kill();
-      finish(fallback());
+      resolve(null);
     }, timeoutMs);
     timer.unref?.();
-
     child.stdin.on('error', () => {});
-    child.stdin.end(buildTriagePrompt({ task, role, project }));
+    child.stdin.end(prompt);
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
       stdout += chunk;
     });
-    child.on('error', () => finish(fallback()));
-    child.on('close', () => {
-      const out = engine.parseTriageOutput(stdout);
-      const verdict = out && !out.isError ? parseTriage(out.result) : null;
-      const extra = { usage: out?.usage ?? {}, costUsd: out?.costUsd ?? 0 };
-      finish(verdict ? { ...verdict, ok: true, ...extra } : { ...fallback(), ...extra });
+    child.on('error', () => resolve(null));
+    return child.on('close', () => {
+      clearTimeout(timer);
+      resolve(engine.parseTriageOutput(stdout));
     });
   });
+}
+
+/** Trả về { level, reason, ok, usage, costUsd }. Không bao giờ ném lỗi. */
+export async function triageTask({ cfg, engine: given = null, task, role, project, cwd, onChild, timeoutMs = 60_000 }) {
+  const guess = (reason) => ({ level: guessLevel(task), reason, ok: false, usage: {}, costUsd: 0 });
+  let engine;
+  try {
+    engine = given ?? getEngine(cfg);
+  } catch {
+    return guess(FALLBACK_REASON);
+  }
+  // Engine mà mỗi lần gọi đã tốn nhiều hạn mức nền (agy ~8 nghìn token) thì không đánh giá bằng AI: đoán theo mô tả.
+  if (!engine.capabilities.triage) return guess(`Engine ${engine.id} không tự đánh giá độ khó (tiết kiệm hạn mức) nên chọn mức theo mô tả việc.`);
+  const out = await askOnce({ cfg, engine, system: RUBRIC, prompt: buildTriagePrompt({ task, role, project }), cwd, onChild, timeoutMs });
+  const verdict = out && !out.isError ? parseTriage(out.result) : null;
+  return { ...(verdict ? { ...verdict, ok: true } : guess(FALLBACK_REASON)), usage: out?.usage ?? {}, costUsd: out?.costUsd ?? 0 };
 }
