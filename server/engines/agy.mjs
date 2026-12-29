@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { UserError } from '../errors.mjs';
 import { sanitizedEnv } from '../guard.mjs';
 
 /**
@@ -359,6 +360,33 @@ export function prepareAgyRun({ cwd, runDir, readonly, guardMode = null, root, a
   return { cwd: base, args: [...(readonly ? ['--add-dir', root] : []), '-p', text], mark };
 }
 
+const GROUPS = { 'Gemini Models': 'Gemini', 'Claude and GPT models': 'Claude và GPT' };
+const WINDOWS = { '5h': 'five_hour', weekly: 'seven_day' };
+
+/**
+ * Hạn mức còn lại từ `agy usage --json` (có từ 1.5.22, không gọi model nên không tốn hạn mức). Dạng số liệu lấy từ các bản ghi công khai:
+ * command.data.groups[] { name, buckets[] { window: '5h'|'weekly', remaining_fraction, remaining_amount, reset_time } }.
+ * Trả về phần ĐÃ DÙNG cho giống Claude; chỗ nào agy không báo số thì để null chứ không đoán.
+ */
+export function parseAgyUsage(text) {
+  const data = JSON.parse(text);
+  const groups = data?.command?.data?.groups ?? data?.data?.groups ?? data?.groups;
+  if (!Array.isArray(groups)) return [];
+  return groups.map((g) => ({
+    name: GROUPS[g?.name] ?? String(g?.name ?? ''),
+    windows: (Array.isArray(g?.buckets) ? g.buckets : []).map((b) => {
+      const left = b?.remaining_fraction;
+      const at = Date.parse(b?.reset_time ?? '');
+      return {
+        name: WINDOWS[b?.window] ?? String(b?.name ?? b?.window ?? ''),
+        utilization: typeof left === 'number' && left >= 0 && left <= 1 ? Math.round((1 - left) * 1000) / 1000 : null,
+        left: typeof b?.remaining_amount === 'number' ? b.remaining_amount : null,
+        resetsAt: Number.isFinite(at) ? at : null,
+      };
+    }).sort((a, b) => (b.name === 'five_hour') - (a.name === 'five_hour')),
+  })).filter((g) => g.windows.length > 0);
+}
+
 export const agyEngine = {
   id: 'agy',
   label: 'Antigravity',
@@ -451,6 +479,20 @@ export const agyEngine = {
       out.detail = 'Không lấy được danh sách model: có thể chưa đăng nhập hoặc mất mạng.';
     }
     return out;
+  },
+
+  async usage(cfg, { run }) {
+    let text;
+    try {
+      text = await run(cfg.agyBin ?? 'agy', [...(cfg.agyArgsPrefix ?? []), 'usage', '--json']);
+    } catch {
+      throw new UserError('Chưa đọc được hạn mức của Antigravity. Kiểm tra mạng, chạy "agy update", hoặc mở "agy" xem còn đăng nhập không.');
+    }
+    try {
+      return parseAgyUsage(text);
+    } catch {
+      throw new UserError('Antigravity trả về dạng số liệu lạ nên chưa đọc được. Mở "agy" và gõ /usage để xem.');
+    }
   },
 
   /** Cài đặt + danh sách model thật. Chỉ chạy lệnh trạng thái, không tốn hạn mức. */

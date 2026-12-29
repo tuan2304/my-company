@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { Auth, sessionCookie, sessionTokenFrom } from './auth.mjs';
 import { openDb } from './db.mjs';
 import { runDoctor } from './doctor.mjs';
-import { detectEngines } from './engines/index.mjs';
+import { detectEngines, engineUsage } from './engines/index.mjs';
 import { ensureDirs } from './config.mjs';
 import { inspect as inspectIntegration, inspectPush, integrate as integrateIntoProject, pushToMain, redo, undo } from './integrate.mjs';
 import { inspectEpicFailure, recoverEpic } from './epic-recovery.mjs';
@@ -426,6 +426,10 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       const engines = enginesCache.engines.map((e) => ({ ...e, blockedUntil: (blocked[e.id] ?? 0) > Date.now() ? blocked[e.id] : 0 }));
       return sendJson(res, 200, { engines, order: cfg.engines ?? [cfg.engine] });
     }
+
+    // Hạn mức của một AI, hỏi thẳng công cụ của AI đó khi chủ mở xem.
+    const usageMatch = pathname.match(/^\/api\/engines\/([a-z]+)\/usage$/);
+    if (usageMatch && method === 'GET') return sendJson(res, 200, { usage: await engineUsage(cfg, usageMatch[1], { fresh: url.searchParams.get('refresh') === '1' }) });
 
     // Liên kết AI: chủ chọn engine nào dùng và thứ tự ưu tiên. Chỉ cho liên kết engine đã cài (và không báo "chưa đăng nhập").
     if (method === 'POST' && pathname === '/api/engines') {

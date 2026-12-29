@@ -16,6 +16,7 @@ import EnginesPanel from './EnginesPanel';
 import EpicForm, { DRAFT } from './EpicForm';
 import FeedPanel from './FeedPanel';
 import DeployPanel from './DeployPanel';
+import GuidePanel, { type GuideTarget } from './GuidePanel';
 import IdeasPanel from './IdeasPanel';
 import MailPanel from './MailPanel';
 import NotesPanel from './NotesPanel';
@@ -60,7 +61,7 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : 'Có lỗi xảy ra.';
 }
 
-type WinId = 'projects' | 'work' | 'board' | 'load' | 'schedules' | 'report' | 'usage' | 'engines' | 'feed' | 'add' | 'ideas' | 'notes' | 'mail' | 'settings' | 'deploy';
+type WinId = 'projects' | 'work' | 'board' | 'load' | 'schedules' | 'report' | 'usage' | 'engines' | 'feed' | 'add' | 'ideas' | 'notes' | 'mail' | 'guide' | 'settings' | 'deploy';
 type EpicAction = 'approve-plan' | 'reject-plan' | 'approve-result' | 'reject-result' | 'stop';
 
 const NO_TEAMS: TeamSummary[] = [];
@@ -73,12 +74,13 @@ const WINDOWS: Record<WinId, { title: string; size: WindowSize }> = {
   load: { title: 'Tải của team', size: { w: 820, h: 620 } },
   schedules: { title: 'Mẫu và việc định kỳ', size: { w: 820, h: 620 } },
   report: { title: 'Báo cáo', size: { w: 840, h: 620 } },
-  usage: { title: 'Mức dùng hạn mức', size: { w: 480, h: 390 } },
+  usage: { title: 'Mức dùng hạn mức', size: { w: 500, h: 600 } },
   engines: { title: 'Liên kết AI', size: { w: 740, h: 620 } },
   feed: { title: 'Tin nhắn', size: { w: 900, h: 660 } },
   add: { title: 'Thêm công việc', size: { w: 660, h: 600 } },
   ideas: { title: 'Ý tưởng', size: { w: 680, h: 560 } },
   notes: { title: 'Ghi chú', size: { w: 820, h: 580 } },
+  guide: { title: 'Hướng dẫn', size: { w: 700, h: 680 } },
   mail: { title: 'Gmail', size: { w: 940, h: 640 } },
   deploy: { title: 'Đưa lên mạng', size: { w: 580, h: 560 } },
   settings: { title: 'Cài đặt', size: { w: 640, h: 680 } },
@@ -91,6 +93,7 @@ const NAV_GROUPS: { title: string; ids: WinId[] }[] = [
 ];
 const MINI_KEY = 'my-company.sidebar';
 const SEASON_KEY = 'my-company.season';
+const GUIDE_KEY = 'my-company.guide-seen';
 
 const NAV: { id: WinId; label: string; icon: IconName }[] = [
   { id: 'work', label: 'Công việc', icon: 'work' },
@@ -134,7 +137,7 @@ export default function Dashboard() {
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const [needsOpen, setNeedsOpen] = useState(false);
   // Ý tưởng đang được đưa sang ô giao việc: giao xong thì gỡ khỏi danh sách. `n` để ô giao việc đọc lại bản nháp.
-  const [idea, setIdea] = useState<{ id: number | null; n: number }>({ id: null, n: 0 });
+  const [idea, setIdea] = useState<{ id: number | null; n: number; ask?: boolean }>({ id: null, n: 0 });
   const [sideMini, setSideMini] = useState(true);
   const compact = useCompact();
   const [stopArmed, setStopArmed] = useState(false);
@@ -378,6 +381,22 @@ export default function Dashboard() {
     return () => clearTimeout(timer);
   }, [noProject, openWindow]);
 
+  // Người mới (chưa có việc nào, máy này chưa từng xem): mở Hướng dẫn một lần, nằm trên cửa sổ Dự án.
+  const fresh = app !== null && epics.length === 0 && tasks.length === 0;
+  useEffect(() => {
+    if (!fresh) return undefined;
+    const timer = setTimeout(() => {
+      try {
+        if (window.localStorage.getItem(GUIDE_KEY)) return;
+        window.localStorage.setItem(GUIDE_KEY, '1');
+      } catch {
+        return; // không nhớ được thì thôi, tránh mở lại mỗi lần tải trang
+      }
+      openWindow('guide');
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [fresh, openWindow]);
+
   // Các AI đã liên kết và model thật của chúng (hiện trong văn phòng, form giao việc, trang Liên kết AI). Không có thì UI vẫn chạy như cũ.
   const loadEngines = useCallback(async (fresh = false) => {
     const data = await api<{ engines: EngineInfo[] }>(`/api/engines${fresh ? '?refresh=1' : ''}`);
@@ -588,13 +607,13 @@ export default function Dashboard() {
     setIdea((i) => ({ id: null, n: i.n + 1 }));
   };
   /** Mở ô giao việc với nội dung lấy từ một ý tưởng (giao xong thì ý tưởng đó được bỏ khỏi danh sách) hoặc một ghi chú. */
-  const draftWork = (text: string, ideaId: number | null = null) => {
+  const draftWork = (text: string, ideaId: number | null = null, ask = false) => {
     try {
       localStorage.setItem(DRAFT, text.slice(0, 20_000));
     } catch {
       // trình duyệt chặn lưu: bạn gõ lại trong ô giao việc
     }
-    setIdea((i) => ({ id: ideaId, n: i.n + 1 }));
+    setIdea((i) => ({ id: ideaId, n: i.n + 1, ask }));
     openWindow('add');
   };
   const openPanel = (id: WinId) => {
@@ -688,6 +707,10 @@ export default function Dashboard() {
           ...(notifyMode === 'push' ? [{ label: 'Gửi thử thông báo', disabled: notifyBusy, onSelect: () => void testNotify() }] : []),
         ],
       ],
+    },
+    {
+      id: 'help', label: 'Hướng dẫn',
+      groups: [[{ label: 'Bắt đầu và cách dùng', onSelect: () => openPanel('guide') }]],
     },
     {
       id: 'window', label: 'Cửa sổ',
@@ -884,7 +907,7 @@ export default function Dashboard() {
             <span>{noProject ? 'Chưa có dự án để giao việc' : <>Làm trên dự án <strong>{app?.project.name}</strong></>}</span>
             <button type="button" className="linklike" onClick={() => { setPicking(noProject); openPanel('projects'); }}>{noProject ? 'Thêm thư mục' : 'Đổi dự án'}</button>
           </p>
-          <EpicForm key={idea.n} disabled={blocked} now={now} onSaved={() => { setIdea((i) => ({ id: null, n: i.n + 1 })); closeWindow('add'); openWindow('ideas'); }} onCreated={(epic) => { usedIdea(); setEpics((prev) => upsertById(prev, epic)); closeWindow('add'); openWindow('work'); void selectEpic(epic.id); }} onQuick={(task) => { usedIdea(); setTasks((prev) => upsertById(prev, task)); closeWindow('add'); openWindow('work'); void selectTask(task.id); }} />
+          <EpicForm key={idea.n} startAsk={idea.ask} disabled={blocked} now={now} onSaved={() => { setIdea((i) => ({ id: null, n: i.n + 1 })); closeWindow('add'); openWindow('ideas'); }} onCreated={(epic) => { usedIdea(); setEpics((prev) => upsertById(prev, epic)); closeWindow('add'); openWindow('work'); void selectEpic(epic.id); }} onQuick={(task) => { usedIdea(); setTasks((prev) => upsertById(prev, task)); closeWindow('add'); openWindow('work'); void selectTask(task.id); }} />
         </Window>
       )}
 
@@ -900,6 +923,21 @@ export default function Dashboard() {
       {isOpen('notes') && (
         <Window {...windowProps('notes')} flush>
           <NotesPanel now={now} onAssign={(text) => draftWork(text)} />
+        </Window>
+      )}
+      {isOpen('guide') && (
+        <Window {...windowProps('guide')}>
+          <GuidePanel
+            done={{
+              ai: engines.some((e) => e.linked && e.installed && e.loggedIn !== false),
+              project: Boolean(app) && !noProject,
+              asked: tasks.some((t) => t.kind === 'answer' && t.status === 'done') || epics.length > 0,
+              assigned: epics.length > 0 || jobs.length > 0 || tasks.some((t) => t.kind === 'work'),
+              received: epics.some((e) => e.status === 'done') || jobs.some((j) => j.status === 'done') || tasks.some((t) => t.kind === 'work' && t.status === 'done'),
+            }}
+            onOpen={(id: GuideTarget) => openPanel(id)}
+            onTry={(text, ask) => draftWork(text, null, ask)}
+          />
         </Window>
       )}
       {isOpen('mail') && (

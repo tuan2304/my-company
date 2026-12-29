@@ -30,6 +30,9 @@ interface Props {
 
 const TABS: WorkTab[] = ['need', 'active', 'done', 'stopped'];
 const PAGE = 40;
+/** Việc cũ thì chỉ hiện vài cái mới nhất, để danh sách không dài mãi theo thời gian. */
+const OLD = 6;
+const isOld = (tab: WorkTab, section: string) => tab === 'stopped' || section === 'earlier';
 
 /** Màu vạch bên trái của từng mục: đỏ = lỗi, vàng = chờ bạn, xanh dương = đang chạy, xanh lá = xong, xám = chờ/dừng. */
 const TONE: Record<string, string> = {
@@ -120,7 +123,10 @@ export default function WorkPanel({ epics, jobs, tasks, needs, now, selected, se
           )}
           {sections.map((section) => {
             const sectionKey = `${tab}:${section.key}`;
-            const limit = shown[sectionKey] ?? PAGE;
+            // Đang tìm thì hiện hết kết quả; việc đang mở luôn nằm trong phần nhìn thấy.
+            const first = isOld(tab, section.key) && !query ? OLD : PAGE;
+            const opened = section.items.findIndex((i) => [selKey, rootKey].includes(`${i.kind}:${i.id}`)) + 1;
+            const limit = Math.max(shown[sectionKey] ?? first, opened);
             const items = section.items.slice(0, limit);
             return (
               <section key={section.key} className="wsection" aria-label={section.label}>
@@ -163,8 +169,11 @@ export default function WorkPanel({ epics, jobs, tasks, needs, now, selected, se
                 </ul>
                 {section.items.length > limit && (
                   <button type="button" className="secondary wmore" onClick={() => setShown((s) => ({ ...s, [sectionKey]: limit + PAGE }))}>
-                    Hiện thêm {Math.min(PAGE, section.items.length - limit)} việc (còn {section.items.length - limit})
+                    {section.items.length - limit <= PAGE ? `Xem thêm ${section.items.length - limit} việc cũ` : `Xem thêm ${PAGE} việc (còn ${section.items.length - limit})`}
                   </button>
+                )}
+                {(shown[sectionKey] ?? first) > first && limit >= section.items.length && (
+                  <button type="button" className="secondary wmore" onClick={() => setShown((s) => ({ ...s, [sectionKey]: first }))}>Thu gọn</button>
                 )}
               </section>
             );

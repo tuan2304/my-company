@@ -48,6 +48,19 @@ export async function detectEngines(cfg, { blocked = {} } = {}) {
   );
 }
 
+const usageCache = new Map(); // mã engine → { at, groups }: số của tài khoản nên chung cho mọi dự án
+
+/** Hạn mức của một AI, chỉ đọc khi chủ mở xem (giữ một phút), không tự hỏi định kỳ. */
+export async function engineUsage(cfg, id, { fresh = false, now = Date.now() } = {}) {
+  const engine = ENGINES[id];
+  if (!engine?.usage) return null;
+  const kept = usageCache.get(id);
+  if (!fresh && kept && now - kept.at < 60_000) return kept;
+  const read = { at: now, groups: await engine.usage(cfg, { run: (bin, args) => run(engine, bin, args) }) };
+  usageCache.set(id, read);
+  return read;
+}
+
 /** Engine đang dùng theo cấu hình (mặc định claude). Tên lạ thì báo lỗi rõ thay vì chạy nhầm. */
 export function getEngine(cfg) {
   const id = cfg?.engine ?? 'claude';

@@ -1,7 +1,68 @@
 'use client';
 
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '@/lib/api';
 import { formatClock, formatCountdown, formatWhen, liveUsage, windowLabel } from '@/lib/format';
-import type { CompanyState } from '@/lib/types';
+import type { CompanyState, EngineUsage } from '@/lib/types';
+
+function Meter({ label, window: w, now }: { label: string; window: { utilization: number | null; left?: number | null; resetsAt: number | null }; now: number }) {
+  const live = liveUsage(w, now);
+  const pct = Math.round((live?.used ?? 0) * 100);
+  const back = w.resetsAt && w.resetsAt > now ? ` · hồi lúc ${formatWhen(w.resetsAt, now)}` : '';
+  return (
+    <div className="meter">
+      <div className="meter-label">
+        <span>{label}</span>
+        <span>{live?.reset ? 'Đã hồi, dùng lại được' : live ? `Đã dùng ${pct}%${back}` : typeof w.left === 'number' ? `Còn ${w.left} lượt${back}` : 'Không có số'}</span>
+      </div>
+      {live && (
+        <div className="bar" role="progressbar" aria-label={label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className={`fill ${pct >= 90 ? 'hot' : pct >= 70 ? 'warm' : ''}`} style={{ width: `${Math.min(pct, 100)}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Hạn mức hỏi thẳng công cụ của AI (Antigravity). Chỉ đọc khi mở xem hoặc bấm Đo lại. */
+function LiveUsage({ id, label, now }: { id: string; label: string; now: number }) {
+  const [usage, setUsage] = useState<EngineUsage | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async (fresh: boolean) => {
+    setBusy(true);
+    try {
+      setUsage((await api<{ usage: EngineUsage | null }>(`/api/engines/${id}/usage${fresh ? '?refresh=1' : ''}`)).usage);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không đọc được hạn mức.');
+    } finally {
+      setBusy(false);
+    }
+  }, [id]);
+  useEffect(() => {
+    const timer = setTimeout(() => void load(false), 0);
+    return () => clearTimeout(timer);
+  }, [load]);
+
+  return (
+    <>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!usage && busy && <p className="muted" role="status">Đang hỏi {label}, mất vài giây...</p>}
+      {!busy && !error && (usage?.groups.length ?? 0) === 0 && <p className="muted">{label} không báo số hạn mức cho tài khoản này.</p>}
+      {usage?.groups.map((g) => (
+        <section key={g.name} className="quota-group" aria-label={g.name}>
+          <h4>{g.name}</h4>
+          {g.windows.map((w) => <Meter key={w.name} label={windowLabel(w.name)} window={w} now={now} />)}
+        </section>
+      ))}
+      <div className="quota-foot">
+        <p className="muted">{usage && now > 0 ? `Đo lúc ${formatWhen(usage.at, now)}, tính cả lúc bạn tự dùng ${label}.` : ''}</p>
+        <button type="button" className="secondary small" disabled={busy} onClick={() => void load(true)}>{busy ? 'Đang đo...' : 'Đo lại'}</button>
+      </div>
+    </>
+  );
+}
 
 export default function QuotaPanel({ company, now }: { company: CompanyState; now: number }) {
   const limit = company.rateLimit;
@@ -10,6 +71,8 @@ export default function QuotaPanel({ company, now }: { company: CompanyState; no
   const engines = company.engines ?? [];
   const many = engines.length > 1;
   const blocked = engines.filter((e) => e.blockedUntil > now && now > 0);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const shown = engines.find((e) => e.id === chosen) ?? engines[0] ?? { id: 'claude', label: 'Claude Code' };
 
   return (
     <div className="quota" aria-label="Hạn mức">
@@ -30,34 +93,27 @@ export default function QuotaPanel({ company, now }: { company: CompanyState; no
             const down = blocked.some((b) => b.id === e.id);
             return (
               <li key={e.id}>
-                <span>{e.label}</span>
-                {down
-                  ? <span className="chip status-paused_quota">Hết hạn mức · hồi sau {formatCountdown(e.blockedUntil, now)} (lúc {formatClock(e.blockedUntil)})</span>
-                  : <span className="chip status-done">Còn hạn mức</span>}
+                <button type="button" className={e.id === shown.id ? 'engine-pick active' : 'engine-pick'} aria-pressed={e.id === shown.id} onClick={() => setChosen(e.id)}>
+                  <span>{e.label}</span>
+                  {down
+                    ? <span className="chip status-paused_quota">Hết hạn mức · hồi sau {formatCountdown(e.blockedUntil, now)} (lúc {formatClock(e.blockedUntil)})</span>
+                    : <span className="chip status-done">Còn hạn mức</span>}
+                </button>
               </li>
             );
           })}
         </ul>
       )}
-      {many && windows.length > 0 && <h4>Claude Code</h4>}
-      {windows.length === 0 && !paused && <p className="muted">Chưa có số liệu hạn mức. Sẽ hiện sau lần chạy đầu tiên.</p>}
-      {windows.map(([name, w]) => {
-        const live = liveUsage(w, now);
-        const pct = Math.round((live?.used ?? 0) * 100);
-        return (
-          <div key={name} className="meter">
-            <div className="meter-label">
-              <span>{windowLabel(name)}</span>
-              <span>{live?.reset ? 'Đã hồi, dùng lại được' : `${pct}%${w.resetsAt ? ` · hồi lúc ${formatWhen(w.resetsAt, now)}` : ''}`}</span>
-            </div>
-            <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-              <div className={`fill ${pct >= 90 ? 'hot' : pct >= 70 ? 'warm' : ''}`} style={{ width: `${Math.min(pct, 100)}%` }} />
-            </div>
-          </div>
-        );
-      })}
-      {limit && windows.length > 0 && now > 0 && (
-        <p className="muted quota-note">Số đo lúc {formatWhen(limit.seenAt, now)}, lần gần nhất nhân viên làm việc. Bạn tự dùng Claude ở nơi khác thì ở đây chưa biết.</p>
+      {shown.id === 'agy' && <LiveUsage key={shown.id} id={shown.id} label={shown.label} now={now} />}
+      {shown.id === 'codex' && <p className="muted">Công ty chưa đọc được số của {shown.label}, chỉ biết khi nào hết. Muốn xem số, mở cửa sổ lệnh, chạy “codex” rồi gõ /status.</p>}
+      {shown.id === 'claude' && (
+        <>
+          {windows.length === 0 && !paused && <p className="muted">Chưa có số liệu hạn mức. Sẽ hiện sau lần chạy đầu tiên.</p>}
+          {windows.map(([name, w]) => <Meter key={name} label={windowLabel(name)} window={w} now={now} />)}
+          {limit && windows.length > 0 && now > 0 && (
+            <p className="muted quota-note">Số đo lúc {formatWhen(limit.seenAt, now)}, lần gần nhất nhân viên làm việc. Bạn tự dùng Claude ở nơi khác thì ở đây chưa biết.</p>
+          )}
+        </>
       )}
     </div>
   );

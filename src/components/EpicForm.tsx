@@ -9,6 +9,8 @@ import LinkHint from './LinkHint';
 import WhenPicker from './WhenPicker';
 
 interface Props {
+  /** Mở sẵn ở cách Chỉ hỏi. */
+  startAsk?: boolean;
   disabled: boolean;
   now: number;
   onCreated: (epic: Epic) => void;
@@ -34,11 +36,11 @@ const readDraft = () => {
 };
 
 /** Giao việc bằng một ô duy nhất. Mặc định Giám đốc lo hết; việc nhỏ thì giao thẳng cho một nhân viên; chỉ hỏi thì không ai sửa gì. */
-export default function EpicForm({ disabled, now, onCreated, onQuick, onSaved }: Props) {
+export default function EpicForm({ disabled, now, startAsk = false, onCreated, onQuick, onSaved }: Props) {
   // Cửa sổ chỉ mở sau khi bấm nút nên luôn chạy ở trình duyệt; lỡ đóng cửa sổ thì phần đang viết vẫn còn.
   const [prompt, setPrompt] = useState(readDraft);
   const attach = useAttachments();
-  const [mode, setMode] = useState<Mode>('epic');
+  const [mode, setMode] = useState<Mode>(startAsk ? 'ask' : 'epic');
   const small = mode === 'quick';
   const asking = mode === 'ask';
   const [clock, setClock] = useState('');

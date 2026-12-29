@@ -347,6 +347,12 @@ export interface CapHit {
   limit: number;
   resetsAt: number;
 }
+/** Hạn mức đọc từ công cụ của một AI: vài nhóm model, mỗi nhóm có vài khung giờ. */
+export interface EngineUsage {
+  at: number;
+  groups: { name: string; windows: { name: string; utilization: number | null; left: number | null; resetsAt: number | null }[] }[];
+}
+
 export interface GmailInfo {
   ready: boolean;
   on: boolean;

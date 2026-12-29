@@ -14,6 +14,14 @@ if (args.includes('--version')) {
   console.log(process.env.FAKE_AGY_VERSION ?? '1.6.5');
   process.exit(0);
 }
+if (args[0] === 'usage') {
+  const bucket = (window, remaining_fraction, reset_time) => ({ id: `x-${window}`, name: 'Limit Remaining', window, remaining_fraction, reset_time });
+  console.log(JSON.stringify({ command: { name: 'usage', data: { groups: [
+    { name: 'Gemini Models', buckets: [bucket('weekly', 0.749521017, '2099-12-03T07:55:40Z'), bucket('5h', 1, '2099-12-01T07:55:40Z')] },
+    { name: 'Claude and GPT models', buckets: [bucket('weekly', 0.05, '2099-12-03T07:55:40Z'), { id: 'x', window: '5h' }] },
+  ] } } }));
+  process.exit(0);
+}
 if (args[0] === 'models') {
   console.log('Fetching available models...');
   console.log('gemini-helium-high\tGemini Helium (High)');

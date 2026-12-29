@@ -9,18 +9,22 @@ interface Props {
   onSelect: (task: Task) => void;
 }
 
-const COLUMNS: { title: string; statuses: Task['status'][] }[] = [
+/** Việc đã kết thúc chỉ hiện vài việc mới nhất, còn lại nằm sau nút Xem thêm. */
+const RECENT = 8;
+
+const COLUMNS: { title: string; statuses: Task['status'][]; ended?: boolean }[] = [
   { title: 'Đang chờ', statuses: ['queued', 'paused_quota', 'waiting_answer'] },
   { title: 'Đang làm', statuses: ['running'] },
   { title: 'Chờ duyệt', statuses: ['submitted'] },
-  { title: 'Xong', statuses: ['done'] },
-  { title: 'Lỗi / dừng', statuses: ['failed', 'stopped'] },
+  { title: 'Xong', statuses: ['done'], ended: true },
+  { title: 'Lỗi / dừng', statuses: ['failed', 'stopped'], ended: true },
 ];
 
 /** Bảng kanban các việc "làm" của nhân viên, lọc theo team hoặc theo người. */
 export default function Board({ tasks, teams, onSelect }: Props) {
   const [team, setTeam] = useState('');
   const [member, setMember] = useState('');
+  const [full, setFull] = useState<string[]>([]);
 
   const people = useMemo(
     () => teams.filter((t) => !team || t.id === team).flatMap((t) => t.members.filter((m) => !m.isLead).map((m) => m.name)),
@@ -32,7 +36,7 @@ export default function Board({ tasks, teams, onSelect }: Props) {
   );
 
   return (
-    <div>
+    <div className="board-page">
       <div className="detail-head">
         <p className="muted">{shown.length} việc của nhân viên</p>
         <div className="actions">
@@ -48,17 +52,26 @@ export default function Board({ tasks, teams, onSelect }: Props) {
       </div>
       <div className="board">
         {COLUMNS.map((col) => {
-          const items = shown.filter((t) => col.statuses.includes(t.status)).sort((a, b) => b.id - a.id);
+          const items = shown.filter((t) => col.statuses.includes(t.status)).sort((a, b) => (col.ended ? (b.finished_at ?? 0) - (a.finished_at ?? 0) : 0) || b.id - a.id);
+          const open = !col.ended || full.includes(col.title);
+          const hidden = items.length - RECENT;
           return (
             <section key={col.title} className="column" aria-label={col.title}>
               <h3>{col.title} <span className="muted">({items.length})</span></h3>
-              {items.map((t) => (
-                <button key={t.id} type="button" className="cardlet" onClick={() => onSelect(t)}>
-                  <span className="row-title">#{t.id} {t.title}</span>
-                  <span className="row-sub">{t.member} · {t.model ?? '?'}{t.revisions > 0 ? ` · bị trả ${t.revisions} lần` : ''}</span>
+              <div className="column-list">
+                {(open ? items : items.slice(0, RECENT)).map((t) => (
+                  <button key={t.id} type="button" className="cardlet" onClick={() => onSelect(t)}>
+                    <span className="row-title">#{t.id} {t.title}</span>
+                    <span className="row-sub">{t.member} · {t.model ?? '?'}{t.revisions > 0 ? ` · bị trả ${t.revisions} lần` : ''}</span>
+                  </button>
+                ))}
+                {items.length === 0 && <p className="muted">Trống</p>}
+              </div>
+              {col.ended && hidden > 0 && (
+                <button type="button" className="secondary small" aria-expanded={open} onClick={() => setFull((prev) => (open ? prev.filter((c) => c !== col.title) : [...prev, col.title]))}>
+                  {open ? 'Thu gọn' : `Xem thêm ${hidden} việc cũ`}
                 </button>
-              ))}
-              {items.length === 0 && <p className="muted">Trống</p>}
+              )}
             </section>
           );
         })}

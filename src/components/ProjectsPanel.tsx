@@ -1,57 +1,29 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api } from '@/lib/api';
-import type { FolderCheck, FolderListing, ProjectEntry } from '@/lib/types';
+import type { FolderCheck, ProjectEntry } from '@/lib/types';
+import FolderPicker, { Folder } from './FolderPicker';
 import { Icon } from './ui';
 
 const textOf = (err: unknown) => (err instanceof Error ? err.message : 'Có lỗi, hãy thử lại.');
 
-function Folder({ size = 34, project = false }: { size?: number; project?: boolean }) {
-  return (
-    <svg className={project ? 'folder is-project' : 'folder'} width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <path className="folder-back" d="M3 8.5A2.5 2.5 0 0 1 5.5 6h6.200c.7 0 1.3.3 1.8.8L15.2 8.500H26.500A2.5 2.5 0 0 1 29 11v3H3z" />
-      <path className="folder-front" d="M3 12.500h26v11A2.5 2.5 0 0 1 26.5 26h-21A2.5 2.5 0 0 1 3 23.500z" />
-    </svg>
-  );
-}
-
-/** Chọn thư mục bằng cách bấm, kiểu Finder. Trình duyệt web không được phép biết đường dẫn thật nên phải tự duyệt qua máy chủ. */
-function FolderPicker({ onAdded, onCancel }: { onAdded: (project: ProjectEntry) => void; onCancel: () => void }) {
-  const [at, setAt] = useState<FolderListing | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
+/** Chọn thư mục rồi thêm thành dự án; thư mục chưa có git thì hỏi trước khi tạo. */
+function AddProject({ onAdded, onCancel }: { onAdded: (project: ProjectEntry) => void; onCancel: () => void }) {
   const [ask, setAsk] = useState<FolderCheck | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const go = useCallback(async (path: string) => {
-    try {
-      const next = await api<FolderListing>(`/api/folders?path=${encodeURIComponent(path)}`);
-      setAt(next);
-      setPicked(null);
-      setError(null);
-    } catch (err) {
-      setError(textOf(err));
-    }
-  }, []);
-  useEffect(() => {
-    const timer = setTimeout(() => void go(''), 0);
-    return () => clearTimeout(timer);
-  }, [go]);
-
-  const target = picked ?? at?.path ?? '';
-  const targetName = at?.folders.find((f) => f.path === picked)?.name ?? at?.name ?? '';
-
-  const add = async (initGit: boolean) => {
+  const add = async (path: string, initGit = false) => {
     setBusy(true);
     setError(null);
     try {
       if (!initGit) {
-        const { folder } = await api<{ folder: FolderCheck }>('/api/projects/check', { method: 'POST', body: { path: target } });
+        const { folder } = await api<{ folder: FolderCheck }>('/api/projects/check', { method: 'POST', body: { path } });
         if (folder.status === 'bad') return setError(folder.note);
         if (folder.status === 'needs_git') return setAsk(folder);
       }
-      const { project } = await api<{ project: ProjectEntry }>('/api/projects', { method: 'POST', body: { path: ask?.root ?? target, initGit } });
+      const { project } = await api<{ project: ProjectEntry }>('/api/projects', { method: 'POST', body: { path, initGit } });
       onAdded(project);
     } catch (err) {
       setError(textOf(err));
@@ -70,64 +42,21 @@ function FolderPicker({ onAdded, onCancel }: { onAdded: (project: ProjectEntry) 
         {error && <p className="error" role="alert">{error}</p>}
         <div className="pick-actions">
           <button type="button" className="secondary" disabled={busy} onClick={() => { setAsk(null); setError(null); }}>Chọn thư mục khác</button>
-          <button type="button" disabled={busy} onClick={() => void add(true)}>{busy ? 'Đang tạo...' : 'Tạo git và thêm'}</button>
+          <button type="button" disabled={busy} onClick={() => void add(ask.root, true)}>{busy ? 'Đang tạo...' : 'Tạo git và thêm'}</button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="pick">
-      <nav className="pick-places" aria-label="Vị trí">
-        {at?.places.map((p) => (
-          <button key={p.path} type="button" className={p.path === at.path ? 'pick-place active' : 'pick-place'} aria-current={p.path === at.path ? 'true' : undefined} onClick={() => void go(p.path)}>
-            {p.drive ? <Icon name="drive" size={17} /> : <Icon name="folder" size={17} />}
-            <span>{p.label}</span>
-          </button>
-        ))}
-      </nav>
-      <div className="pick-main">
-        <nav className="pick-crumbs" aria-label="Đang ở">
-          <button type="button" className="icon-btn" aria-label="Lên một cấp" title="Lên một cấp" disabled={!at || at.crumbs.length < 2} onClick={() => at && void go(at.crumbs[at.crumbs.length - 2].path)}><span className="turn-left"><Icon name="chevronRight" size={18} /></span></button>
-          {at?.crumbs.map((c, i) => (
-            <span key={c.path} className="pick-crumb">
-              {i > 0 && <Icon name="chevronRight" size={12} />}
-              <button type="button" className="linklike" onClick={() => void go(c.path)}>{c.name}</button>
-            </span>
-          ))}
-        </nav>
-        <ul className="pick-list" key={at?.path}>
-          {at?.folders.map((f) => (
-            <li key={f.path}>
-              <button
-                type="button"
-                className={f.path === picked ? 'pick-row selected' : 'pick-row'}
-                aria-pressed={f.path === picked}
-                onClick={() => setPicked(f.path)}
-                onDoubleClick={() => void go(f.path)}
-              >
-                <Folder size={26} project={f.project} />
-                <span className="pick-name">{f.name}</span>
-                {f.project && <span className="pick-tag">Có git</span>}
-              </button>
-              <button type="button" className="icon-btn" aria-label={`Mở ${f.name}`} title="Mở thư mục" onClick={() => void go(f.path)}><Icon name="chevronRight" size={16} /></button>
-            </li>
-          ))}
-          {at && at.folders.length === 0 && <li className="pick-none">Trong này không có thư mục con. Nếu đây là dự án của bạn, bấm “Thêm” ở dưới.</li>}
-          {at && at.more > 0 && <li className="pick-none">Còn {at.more} thư mục nữa không hiện hết.</li>}
-          {!at && !error && <li className="pick-none">Đang mở...</li>}
-        </ul>
-        {error && <p className="error pick-error" role="alert">{error}</p>}
-        <footer className="pick-foot">
-          <p>
-            <strong>{targetName || '...'}</strong>
-            <span>{target}</span>
-          </p>
-          <button type="button" className="secondary" onClick={onCancel}>Hủy</button>
-          <button type="button" disabled={!target || busy} onClick={() => void add(false)}>{busy ? 'Đang thêm...' : 'Thêm'}</button>
-        </footer>
-      </div>
-    </div>
+    <FolderPicker
+      empty="Trong này không có thư mục con. Nếu đây là dự án của bạn, bấm “Thêm” ở dưới."
+      action={busy ? 'Đang thêm...' : 'Thêm'}
+      busy={busy}
+      error={error}
+      onPick={(path) => void add(path)}
+      onCancel={onCancel}
+    />
   );
 }
 
@@ -151,7 +80,7 @@ export default function ProjectsPanel({ projects, canAdd, picking, onPicking, er
 
   if (picking && canAdd) {
     return (
-      <FolderPicker
+      <AddProject
         onCancel={() => onPicking(false)}
         onAdded={(project) => {
           onPicking(false);

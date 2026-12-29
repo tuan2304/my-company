@@ -46,9 +46,9 @@ test('chuyển dự án khi đang có người làm: dự án cũ làm tiếp �
   assert.equal((await ctx.call('/api/projects')).projects.find((p) => p.id === 'main').behind.running, 1);
   assert.match((await ctx.call('/api/projects/main/remove', {})).error ?? '', /đang làm dở/);
   assert.deepEqual((await ctx.call('/api/tasks')).tasks, [], 'việc của dự án cũ không lẫn sang');
-  await waitFor(() => old.store.getTask(task.id).status === 'done', { label: 'dự án phía sau làm xong', timeout: 15_000 });
+  // Không đọc sổ của dự án cũ ở đây: xong việc là sổ được đóng ngay. Kết quả kiểm sau khi mở lại.
+  await waitFor(() => ctx.company.behind.size === 0, { label: 'dự án phía sau làm xong thì đóng', timeout: 20_000 });
   assert.match(git(ctx.project, 'branch', '--list', 'company/*'), /task1/);
-  await waitFor(() => ctx.company.behind.size === 0, { label: 'xong việc thì đóng', timeout: 5000 });
   await ctx.open('main');
   assert.equal((await ctx.call('/api/tasks')).tasks[0].status, 'done');
 }, { env: { FAKE_WORK_DELAY_MS: '2500' }, more: { sweepMs: 300 } }));

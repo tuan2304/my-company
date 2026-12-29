@@ -8,9 +8,9 @@ import { runDoctor } from '../server/doctor.mjs';
 import { ensureDirs } from '../server/config.mjs';
 import { openDb } from '../server/db.mjs';
 import {
-  AGENTS_BEGIN, AGENTS_END, agyEngine, buildAllowRules, detectAgyQuota, olderThan, parseAgyLine, parseModelList, prepareAgyRun, resolveModel, stripAgentsBlock,
+  AGENTS_BEGIN, AGENTS_END, agyEngine, buildAllowRules, parseAgyUsage, detectAgyQuota, olderThan, parseAgyLine, parseModelList, prepareAgyRun, resolveModel, stripAgentsBlock,
 } from '../server/engines/agy.mjs';
-import { detectEngines, getEngine } from '../server/engines/index.mjs';
+import { detectEngines, engineUsage, getEngine } from '../server/engines/index.mjs';
 import { startServer } from '../server/index.mjs';
 import { loadProject } from '../server/project.mjs';
 import { deniedNote, Runner } from '../server/runner.mjs';
@@ -682,6 +682,24 @@ test('Runner + agy: bộ chặn file không chạy bên trong agy thì tắt phi
     assert.match(task.error, /Bộ chặn file của công ty không chạy được/);
   } finally {
     await ctx.cleanup();
+  }
+});
+
+test('hạn mức Antigravity: đổi phần còn lại thành phần đã dùng, không báo số thì không đoán, dạng lạ thì nói rõ', async () => {
+  const root = tmpDir();
+  try {
+    const { project, local } = makeProject(root);
+    const c = testConfig(root, project, local, { engine: 'agy', agyBin: process.execPath, agyArgsPrefix: [FAKE_AGY] });
+    const { groups } = await engineUsage(c, 'agy', { fresh: true });
+    assert.deepEqual(groups.map((g) => g.name), ['Gemini', 'Claude và GPT']);
+    assert.deepEqual(groups[0].windows.map((w) => [w.name, w.utilization]), [['five_hour', 0], ['seven_day', 0.25]]);
+    assert.deepEqual(groups[1].windows.map((w) => w.utilization), [null, 0.95]);
+    assert.equal(await engineUsage(c, 'claude'), null, 'Claude có số từ mỗi lượt làm việc, không hỏi riêng');
+    assert.deepEqual(parseAgyUsage('{"x":1}'), []);
+    await assert.rejects(agyEngine.usage(c, { run: async () => 'chữ thường' }), /dạng số liệu lạ/);
+    await assert.rejects(agyEngine.usage(c, { run: async () => { throw new Error('x'); } }), /Chưa đọc được hạn mức/);
+  } finally {
+    removeDir(root);
   }
 });
 

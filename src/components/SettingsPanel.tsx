@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
 import { formatWhen } from '@/lib/format';
 import type { CompanySettings } from '@/lib/types';
+import FolderPicker from './FolderPicker';
 import TelegramSection from './TelegramSection';
 
 type Send = (action: string, body?: unknown) => Promise<boolean>;
@@ -120,9 +121,17 @@ function Cap({ data, send }: { data: CompanySettings; send: Send }) {
   );
 }
 
+const BACKUP_NAME = 'My Company sao luu';
+/** Bản sao luôn nằm trong một thư mục riêng, để các thư mục theo ngày không lẫn vào đồ của bạn. */
+function backupIn(path: string): string {
+  const sep = path.includes('\\') ? '\\' : '/';
+  const clean = path.replace(/[\\/]+$/, '');
+  return /sao l[uư]u/i.test(clean.split(sep).at(-1) ?? '') ? clean : `${clean}${sep}${BACKUP_NAME}`;
+}
+
 function BackupSection({ data, send, busy, now }: { data: CompanySettings; send: Send; busy: string | null; now: number }) {
   const b = data.backup;
-  const [dir, setDir] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   return (
     <section>
       <h3>Tự sao lưu</h3>
@@ -132,17 +141,22 @@ function BackupSection({ data, send, busy, now }: { data: CompanySettings; send:
           <span>Sao lưu mỗi ngày<em> {b.last && now > 0 ? `lần gần nhất ${formatWhen(b.last, now)}` : 'chưa có bản nào'}</em></span>
           <Switch label="Sao lưu mỗi ngày" on={b.on} disabled={!data.local} onChange={(on) => void send('backup', { on })} />
         </div>
-        {dir === null ? (
+        {!picking ? (
           <div className="set-row">
             <span>Lưu ở<em> {b.dir ?? 'chưa chọn'}</em></span>
-            {data.local && <button type="button" className="secondary small" onClick={() => setDir(b.dir ?? '')}>Đổi chỗ</button>}
+            {data.local && <button type="button" className="secondary small" onClick={() => setPicking(true)}>Đổi chỗ</button>}
           </div>
         ) : (
-          <form className="set-row" onSubmit={(e) => { e.preventDefault(); void send('backup', { dir }).then((ok) => ok && setDir(null)); }}>
-            <input value={dir} aria-label="Thư mục sao lưu" placeholder="Để trống: thư mục mặc định" onChange={(e) => setDir(e.target.value)} />
-            <button type="submit" className="small">Lưu</button>
-            <button type="button" className="secondary small" onClick={() => setDir(null)}>Thôi</button>
-          </form>
+          <div className="set-row set-picker">
+            <FolderPicker
+              action="Lưu ở đây"
+              empty="Trong này không có thư mục con. Bấm “Lưu ở đây” để dùng chỗ này."
+              busy={busy !== null}
+              note={(path) => (path ? `Sẽ lưu vào ${backupIn(path)}` : '')}
+              onPick={(path) => void send('backup', { dir: backupIn(path) }).then((ok) => ok && setPicking(false))}
+              onCancel={() => setPicking(false)}
+            />
+          </div>
         )}
         <div className="set-row">
           <span>{b.error ? <span className="error-text">Lần vừa rồi không sao lưu được: {b.error}</span> : b.sameDrive ? 'Chỗ lưu đang cùng ổ đĩa với công ty. Muốn an toàn khi hỏng ổ, hãy chọn ổ khác hoặc thư mục Google Drive.' : 'Chỗ lưu nằm ở ổ khác với công ty.'}</span>
