@@ -11,6 +11,15 @@ if (args.includes('--version')) {
   process.exit(0);
 }
 
+// `claude -p /usage`: lệnh chạy tại chỗ, số liệu nằm ở dòng assistant (dạng của Claude Code 2.1.358).
+if (args.includes('/usage')) {
+  const limits = JSON.parse(process.env.FAKE_CLAUDE_USAGE ?? '[]');
+  console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'u' }));
+  console.log(JSON.stringify({ type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'Current session' }] }, usage_report: { rate_limits: limits.length ? { limits } : null } }));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, num_turns: 0, total_cost_usd: 0, local_command: 'usage' }));
+  process.exit(0);
+}
+
 const scenario = process.env.FAKE_CLAUDE_SCENARIO ?? 'success';
 const resumed = args.includes('--resume');
 let prompt = '';

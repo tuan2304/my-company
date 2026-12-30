@@ -5,7 +5,7 @@ import test from 'node:test';
 import { decideCodex, parseShell } from '../server/codex-guard.mjs';
 import { ensureDirs } from '../server/config.mjs';
 import { openDb } from '../server/db.mjs';
-import { buildCodexArgs, codexEngine, detectCodexQuota, innerCommand, locateCodex, parseCodexLine, parseModels, parseRetryAt, prepareCodexRun, resolveModel } from '../server/engines/codex.mjs';
+import { buildCodexArgs, codexEngine, detectCodexQuota, innerCommand, locateCodex, parseCodexLine, parseModels, parseRetryAt, prepareCodexRun, resolveModel, parseCodexLimits } from '../server/engines/codex.mjs';
 import { loadProject } from '../server/project.mjs';
 import { Runner } from '../server/runner.mjs';
 import { loadTeams } from '../server/teams.mjs';
@@ -250,4 +250,22 @@ test('dò máy: chưa đăng nhập, dùng khóa API, bản quá cũ và chưa c
   assert.equal(old.installed, false);
   assert.match(old.detail, /quá cũ/);
   assert.equal((await codexEngine.detect({ codexBin: 'khong-co-codex' })).installed, false);
+});
+
+test('hạn mức Codex: hỏi qua app-server, khung nào có thì hiện khung đó, chưa đăng nhập thì nói rõ', async () => {
+  const cfg = { codexBin: process.execPath, codexArgsPrefix: [FAKE] };
+  const [limit] = await codexEngine.usage(cfg);
+  assert.deepEqual(limit.windows.map((w) => [w.name, w.utilization, w.resetsAt]), [['five_hour', 0.4, 4e12], ['seven_day', 0.12, 4e12]]);
+  const only = parseCodexLimits({ rateLimits: { primary: { usedPercent: 5, windowDurationMins: 43_200, resetsAt: null }, secondary: null } });
+  assert.deepEqual(only[0].windows.map((w) => [w.name, w.utilization]), [['Khung 30 ngày', 0.05]]);
+  const two = parseCodexLimits({ rateLimitsByLimitId: { codex: { limitId: 'codex', primary: { usedPercent: 1, windowDurationMins: 300 } }, x: { limitId: 'x', limitName: 'Riêng Astra', primary: { usedPercent: 2, windowDurationMins: 300 } } } });
+  assert.deepEqual(two.map((l) => l.name), ['', 'Riêng Astra']);
+  assert.deepEqual(parseCodexLimits(null), []);
+  process.env.FAKE_CODEX_LOGIN = 'none';
+  try {
+    await assert.rejects(codexEngine.usage(cfg), /chưa đăng nhập/);
+  } finally {
+    delete process.env.FAKE_CODEX_LOGIN;
+  }
+  await assert.rejects(codexEngine.usage({ codexBin: '/khong/co/codex' }), /Chưa đọc được hạn mức/);
 });

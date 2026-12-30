@@ -11,6 +11,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findBrowser, freePort } from '../server/browser.mjs';
+import { installMissing } from '../server/deps.mjs';
 
 const TOOL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number.parseInt(process.env.OFFICE_PORT ?? '', 10) || 4310;
@@ -27,17 +28,20 @@ export async function probe(url = URL_APP) {
   }
 }
 
+/** Bản mới cần thêm thư viện thì cài trước rồi mới chạy; cài không được vẫn chạy, chỉ phần cần thư viện đó báo thiếu. */
 function startServer() {
   const logDir = path.join(TOOL_DIR, 'data');
   fs.mkdirSync(logDir, { recursive: true });
   const out = fs.openSync(path.join(logDir, 'app.log'), 'w');
-  const child = spawn(process.execPath, [path.join(TOOL_DIR, 'bin', 'cli.mjs'), 'start', '--port', String(PORT)], {
-    cwd: TOOL_DIR, detached: true, windowsHide: true, stdio: ['ignore', out, out], env: { ...process.env, COMPANY_DESKTOP: '1' },
-  });
   const state = { dead: false, log: path.join(logDir, 'app.log') };
-  child.on('exit', () => { state.dead = true; });
-  child.on('error', () => { state.dead = true; });
-  child.unref();
+  state.started = installMissing(TOOL_DIR, { out }).then(() => {
+    const child = spawn(process.execPath, [path.join(TOOL_DIR, 'bin', 'cli.mjs'), 'start', '--port', String(PORT)], {
+      cwd: TOOL_DIR, detached: true, windowsHide: true, stdio: ['ignore', out, out], env: { ...process.env, COMPANY_DESKTOP: '1' },
+    });
+    child.on('exit', () => { state.dead = true; });
+    child.on('error', () => { state.dead = true; });
+    child.unref();
+  });
   return state;
 }
 
@@ -147,7 +151,7 @@ async function main() {
   const after = process.argv.indexOf('--sau');
   if (after > 0) {
     if (!(await waitGone({ pid: Number(process.argv[after + 1]) || null }))) return 1;
-    startServer();
+    await startServer().started;
     return 0;
   }
   const state = await probe();

@@ -350,7 +350,7 @@ export interface CapHit {
 /** Hạn mức đọc từ công cụ của một AI: vài nhóm model, mỗi nhóm có vài khung giờ. */
 export interface EngineUsage {
   at: number;
-  groups: { name: string; windows: { name: string; utilization: number | null; left: number | null; resetsAt: number | null }[] }[];
+  groups: { name: string; windows: { name: string; model?: string | null; utilization: number | null; left: number | null; resetsAt: number | null }[] }[];
 }
 
 /** Bản đang chạy so với mã nguồn trên máy. */
@@ -548,6 +548,8 @@ export interface IntegrationInfo {
 
 /** Xem trước "Push lên main" (GET /api/push-main/...). */
 export interface PushMainInfo {
+  /** Dự án chưa nối với GitHub. */
+  noRemote?: boolean;
   kind: 'task' | 'job' | 'epic';
   id: number;
   title: string | null;
@@ -565,6 +567,14 @@ export interface PushMainInfo {
   commit: string | null;
   /** Phần sắp push là phần hoàn tác. */
   undone?: boolean;
+}
+
+/** File dùng được ngay mà một việc làm ra (GET /api/results/<loại>/<số>). */
+export interface ResultFile {
+  path: string;
+  name: string;
+  type: 'word' | 'slide' | 'sheet' | 'pdf' | 'image' | 'video' | 'text';
+  size: number;
 }
 
 /** Bản xem thử đang mở (GET /api/preview). Cả công ty chỉ mở một bản mỗi lúc. */

@@ -12,9 +12,10 @@
 
 ## Vì sao có nó
 
-Dùng Claude Code cho việc lớn, bạn phải ngồi canh từng phiên, tự chia việc, tự kiểm tra. My Company tổ chức Claude thành một công ty phần mềm nhỏ để bạn chỉ còn hai việc: **nói mình muốn gì** và **duyệt**.
+Dùng Claude Code cho việc lớn, bạn phải ngồi canh từng phiên, tự chia việc, tự kiểm tra. My Company tổ chức AI thành một công ty nhỏ để bạn chỉ còn hai việc: **nói mình muốn gì** và **duyệt**.
 
 - **Một ô để giao việc.** Không cần tiêu đề, tiêu chí hay chọn người. Giám đốc lo hết.
+- **Không chỉ làm web và app.** Bài Word, slide PowerPoint, bảng Excel, báo cáo nghiên cứu có ghi nguồn, bài đăng, poster, video ngắn. Kết quả là file mở được ngay.
 - **Làm song song.** Mỗi nhân viên một nhánh git riêng, không đụng tới code bạn đang viết dở.
 - **Gửi ảnh và tài liệu.** Khoanh đỏ chỗ cần sửa trên ảnh chụp, hoặc gửi kèm file Word, Excel, PDF.
 - **Thấy ngay đã đổi gì.** Ảnh trước và sau của từng trang, và nút mở thử trang trước khi nhận. Nhận rồi không ưng thì hoàn tác.
@@ -35,7 +36,7 @@ Dùng Claude Code cho việc lớn, bạn phải ngồi canh từng phiên, tự
 
 ![Văn phòng đang làm việc](docs/images/van-phong-chay.gif)
 
-*Văn phòng phản ánh việc thật: ai đọc code thì ra thư viện, ai chạy lệnh thì vào phòng server.*
+*Văn phòng phản ánh việc thật: ai đọc code thì ra thư viện, ai chạy lệnh thì vào phòng server. Quanh công ty là khu phố có xe cộ và đèn giao thông; mỗi nhân viên có một nhà nhỏ ở đó, bấm vào là thấy bên trong, rảnh hoặc tối thì họ đi bộ về.*
 
 ## Dùng thế nào
 
@@ -119,14 +120,14 @@ flowchart LR
 | **Nhân viên** | Sửa code trong thư mục của team mình, hỏi khi vướng |
 | **Kỹ thuật viên** | Đội cứu hộ: nhận việc đã lỗi mà hệ thống không tự cứu được, gỡ xung đột khi ghép |
 
-Có sẵn 9 team: Ban giám đốc, Backend, Frontend, Chất lượng, DevOps, Thiết kế, Bảo mật, Báo cáo và Kỹ thuật. Mỗi team là một thư mục Markdown trong `teams/`, sửa hay thêm team không cần đụng code. Mỗi vai trò có skill riêng, và hệ thống **bắt buộc** dùng skill trước khi sửa và trước khi nộp bài.
+Có sẵn 13 team: Ban giám đốc, Backend, Frontend, Chất lượng, DevOps, Thiết kế, Bảo mật, Báo cáo, Kỹ thuật, và bốn team làm việc ngoài code: Tài liệu, Nghiên cứu, Marketing, Hình ảnh. Mỗi team là một thư mục Markdown trong `teams/`, sửa hay thêm team không cần đụng code. Mỗi vai trò có skill riêng, và hệ thống **bắt buộc** dùng skill trước khi sửa và trước khi nộp bài.
 
 ## An toàn
 
 - **Không tự đẩy code lên mạng.** Code chỉ vào dự án khi bạn bấm **Đưa vào dự án**, và chỉ lên GitHub hay lên web thật khi chính bạn bấm.
 - **Không đọc được bí mật.** Nhân viên không mở được `.env`, `.git` hay file ngoài thư mục làm việc.
 - **Chỉ chạy lệnh bạn cho phép**, khai trong hồ sơ dự án.
-- **Không tự do lên mạng.** Công ty chỉ mở những link do chính bạn dán.
+- **Không tự do lên mạng.** Người viết code không lên mạng, công ty chỉ mở những link do chính bạn dán. Riêng nhân viên team Nghiên cứu và Marketing được tìm và đọc trang web công khai, và họ không chạy được lệnh nào.
 - **Chỉ máy bạn vào được.** Dùng từ điện thoại phải qua Tailscale và có PIN. Telegram chỉ nghe đúng một người đã ghép mã.
 - **Tự sao lưu mỗi ngày** lịch sử công việc và cài đặt sang chỗ bạn chọn, giữ 7 bản.
 - **Skill phải được duyệt.** File skill bị sửa sau khi duyệt sẽ không được nạp.
@@ -146,7 +147,7 @@ Cần biết trước: test và bản chạy thử của dự án là code thậ
 
 ```bash
 npm run dev         # chạy giao diện ở chế độ phát triển
-npm test            # hơn 480 bài kiểm thử, dùng Claude giả nên không tốn hạn mức
+npm test            # hơn 500 bài kiểm thử, dùng Claude giả nên không tốn hạn mức
 npm run lint
 npm run typecheck
 ```

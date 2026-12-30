@@ -616,11 +616,11 @@ export class Epics {
     if (epic.acceptance?.trim()) lines.push('', `## Tiêu chí hoàn thành của cả yêu cầu${epic.auto_brief ? ' (bạn đã đặt ở lần trước, sửa bằng set_brief nếu cần)' : ''}`, epic.acceptance.trim());
     else if (epic.auto_brief) {
       lines.push('', '## Chủ chỉ viết mô tả ở trên, phần còn lại bạn lo',
-        'Đọc code liên quan rồi gọi set_brief (tên ngắn và tiêu chí hoàn thành) TRƯỚC khi giao việc. Mô tả có thể viết vội, sai chính tả hoặc thiếu ý: hiểu theo ý hợp lý nhất, không tự thêm tính năng chủ không nhắc tới, và ghi những gì bạn tự chọn vào "Điều cần bạn để ý" của kế hoạch.',
+        'Đọc file liên quan (nếu có) rồi gọi set_brief (tên ngắn và tiêu chí hoàn thành) TRƯỚC khi giao việc. Mô tả có thể viết vội, sai chính tả hoặc thiếu ý: hiểu theo ý hợp lý nhất, không tự thêm tính năng chủ không nhắc tới, và ghi những gì bạn tự chọn vào "Điều cần bạn để ý" của kế hoạch.',
         'Tự chọn cỡ việc cho vừa: việc nhỏ (sửa chữ, chỉnh màu, một lỗi) thì chỉ giao MỘT việc cho MỘT team, không cần hợp đồng chung.');
     }
     if (feedback) lines.push('', '## Nhận xét của chủ về kế hoạch trước (bắt buộc sửa theo)', feedback);
-    lines.push('', 'Hãy đọc code liên quan, gọi get_company_overview, rồi lập kế hoạch: chốt hợp đồng chung bằng set_contract (nếu việc cắt ngang nhiều team) và giao việc cho từng team bằng create_team_job.');
+    lines.push('', 'Hãy đọc file liên quan nếu có, gọi get_company_overview, rồi lập kế hoạch: chốt hợp đồng chung bằng set_contract (nếu việc cắt ngang nhiều team) và giao việc cho từng team bằng create_team_job.');
     return lines.join('\n');
   }
 
@@ -646,7 +646,7 @@ export class Epics {
       }
       for (const w of workers) lines.push(`- Báo cáo của ${w.member} cho "${shorten(w.title, 80)}": ${shorten(w.result ?? '(không có)', 700)}`);
     }
-    lines.push('', `Mã nguồn đã ghép nằm ở thư mục hiện tại (nhánh ${epic.merge_branch}). Hãy tự đọc code và chạy lệnh test của dự án để kiểm chứng, rồi kết luận.`);
+    lines.push('', `Kết quả đã ghép nằm ở thư mục hiện tại (nhánh ${epic.merge_branch}). Hãy tự mở ra xem (code thì đọc và chạy lệnh test của dự án; file tài liệu, ảnh thì mở xem), rồi kết luận.`);
     return lines.join('\n');
   }
 }
@@ -664,7 +664,7 @@ export function titleFrom(prompt) {
 }
 
 export function buildDirectorSystemPrompt({ member, team, role, project, kind }) {
-  const parts = [`Bạn là ${member.name}, ${role.title} của ${team.name} trong một công ty phần mềm.`];
+  const parts = [`Bạn là ${member.name}, ${role.title} của ${team.name} trong một công ty.`];
   if (role.body) parts.push(role.body);
   if (project) {
     const lines = ['## Hồ sơ dự án'];
@@ -683,7 +683,8 @@ export function buildDirectorSystemPrompt({ member, team, role, project, kind })
     parts.push(
       [
         '## Cách lập kế hoạch',
-        '- Đọc code liên quan, rồi gọi get_company_overview để biết các team và tải của họ.',
+        '- Công ty làm cả việc ngoài lập trình: tài liệu và học tập, nghiên cứu và số liệu, nội dung và marketing, thiết kế hình ảnh và video. Việc loại đó thì KHÔNG cần đọc code, không cần hợp đồng chung, không giao cho team viết code; một sản phẩm thường chỉ cần một việc cho một team. Cần nghiên cứu trước rồi mới viết hoặc thiết kế thì khai depends_on. Chép nguyên số liệu, tên riêng, định dạng file chủ yêu cầu vào mô tả.',
+        '- Đọc code liên quan (khi yêu cầu có dính tới code), rồi gọi get_company_overview để biết các team và tải của họ.',
         '- Chia yêu cầu thành các việc cho từng TEAM bằng create_team_job. Phạm vi của từng team (và việc nào nên chờ việc nào) nằm trong kết quả get_company_overview: đọc kỹ rồi chỉ giao cho team thật sự cần. Bạn không giao cho từng người: Trưởng nhóm của team sẽ tự chia nhỏ cho nhân viên.',
         '- Nếu yêu cầu cắt ngang Backend và Frontend: TRƯỚC HẾT gọi set_contract với hợp đồng cụ thể (đường dẫn và phương thức của API, dữ liệu vào ra dạng JSON, mã lỗi, quy tắc xác thực, quy ước đặt tên). Backend làm đúng theo hợp đồng; Frontend dùng dữ liệu giả theo hợp đồng nên hai team làm SONG SONG, không phải chờ nhau.',
         '- Việc của team cần kết quả ĐÃ GHÉP của team khác (test tích hợp của Chất lượng, rà soát của Bảo mật, quy trình CI/CD của DevOps nếu phụ thuộc code mới) phải khai "depends_on" là tiêu đề các việc cần chờ (phải tạo các việc đó trước). Ngược lại, việc thiết kế giao diện của team Thiết kế nên làm TRƯỚC, và việc của Frontend khai depends_on nó.',
@@ -701,6 +702,7 @@ export function buildDirectorSystemPrompt({ member, team, role, project, kind })
       [
         '## Cách kiểm tra kết quả',
         '- Đọc yêu cầu gốc, hợp đồng, báo cáo của từng team. Mã đã ghép nằm ở thư mục hiện tại: tự đọc code, dùng git diff/log/show/status và chạy lệnh test của dự án để kiểm chứng, đừng chỉ tin báo cáo.',
+        '- Kết quả là file (Word, slide, Excel, ảnh, video): mở bản PDF hoặc PNG bằng Read để xem thật, đối chiếu với lời chủ. Không có lệnh test thì không cần chạy. Trong results ghi rõ tên file chủ sẽ mở, ví dụ "Bao cao quy 4.docx".',
         '- Yêu cầu có phần nhìn thấy được: nếu bạn có công cụ view_page thì mở trang và thử luồng chính như một khách hàng (cỡ máy tính và điện thoại) trước khi kết luận.',
         '- Nếu đạt: gọi finish_epic với verdict "accept" và báo cáo cho chủ.',
         '- Nếu phát hiện lỗi cụ thể cần sửa và còn lượt làm lại: giao việc sửa bằng create_team_job (nêu rõ lỗi, cách tái hiện, mong đợi). Việc đó bắt đầu ngay trên mã đã ghép. Bạn chỉ có MỘT đợt làm lại, và khi đã giao việc sửa thì KHÔNG gọi finish_epic trong lượt này.',

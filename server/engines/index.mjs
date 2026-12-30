@@ -13,8 +13,9 @@ export function listEngines() {
 const execFileAsync = promisify(execFile);
 
 async function run(engine, bin, args) {
-  const { stdout } = await execFileAsync(bin, args, { windowsHide: true, timeout: 20_000, env: engine.env() });
-  return stdout.trim();
+  const asking = execFileAsync(bin, args, { windowsHide: true, timeout: 25_000, maxBuffer: 8 * 1024 * 1024, env: engine.env() });
+  asking.child.stdin?.end(); // không có gì để đọc: đóng ngay, khỏi để công cụ ngồi chờ
+  return (await asking).stdout.trim();
 }
 
 /**
@@ -49,16 +50,20 @@ export async function detectEngines(cfg, { blocked = {} } = {}) {
 }
 
 const usageCache = new Map(); // mã engine → { at, groups }: số của tài khoản nên chung cho mọi dự án
+const usageAsking = new Map(); // lượt hỏi đang chạy: nhiều màn hình cùng mở thì dùng chung
 
-/** Hạn mức của một AI, chỉ đọc khi chủ mở xem (giữ một phút), không tự hỏi định kỳ. */
+/** Hạn mức thật của một AI, hỏi công cụ của chính AI đó. Giữ lại 50 giây để nhiều màn hình cùng mở không hỏi dồn dập. */
 export async function engineUsage(cfg, id, { fresh = false, now = Date.now() } = {}) {
   const engine = ENGINES[id];
   if (!engine?.usage) return null;
   const kept = usageCache.get(id);
-  if (!fresh && kept && now - kept.at < 60_000) return kept;
-  const read = { at: now, groups: await engine.usage(cfg, { run: (bin, args) => run(engine, bin, args) }) };
-  usageCache.set(id, read);
-  return read;
+  if (kept && now - kept.at < (fresh ? 5_000 : 50_000)) return kept;
+  if (!usageAsking.has(id)) {
+    usageAsking.set(id, engine.usage(cfg, { run: (bin, args) => run(engine, bin, args) })
+      .then((groups) => { usageCache.set(id, { at: Date.now(), groups }); return usageCache.get(id); })
+      .finally(() => usageAsking.delete(id)));
+  }
+  return usageAsking.get(id);
 }
 
 /** Engine đang dùng theo cấu hình (mặc định claude). Tên lạ thì báo lỗi rõ thay vì chạy nhầm. */

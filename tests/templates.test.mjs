@@ -17,7 +17,7 @@ const minimal = (extra = '') => `---\nname: Mẫu thử\nkind: epic\nfields:\n  
 test('bốn mẫu gửi kèm đều nạp được và điền được', () => {
   const { templates, errors } = loadTemplates({ dir: BUILTIN });
   assert.deepEqual(errors, []);
-  assert.deepEqual(templates.map((t) => t.id).sort(), ['kiem-tra-build', 'sua-loi', 'viet-bao-cao', 'viet-tinh-nang']);
+  assert.deepEqual(templates.map((t) => t.id).sort(), ['bai-dang-mang-xa-hoi', 'bai-word', 'kiem-tra-build', 'poster-hoac-video', 'slide-thuyet-trinh', 'sua-loi', 'tim-hieu-chu-de', 'viet-bao-cao', 'viet-tinh-nang']);
 
   const bug = templates.find((t) => t.id === 'sua-loi');
   const filled = renderTemplate(bug, { mo_ta: 'Nút lưu không bấm được' });

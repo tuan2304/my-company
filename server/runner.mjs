@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TOOLS, toolsForKind } from './agent-tools.mjs';
+import { askData, makeFile, workspace } from './files/index.mjs';
 import { buildDirectorSystemPrompt, Epics } from './epics.mjs';
 import { getEngine } from './engines/index.mjs';
 import { UserError } from './errors.mjs';
@@ -48,7 +49,7 @@ export function stackMatches(project, key) {
  * và quy tắc của vai trò gốc vẫn áp dụng), hoặc { merge: true } cho ca gỡ xung đột gộp nhánh (sửa được mọi nơi cần để gỡ xung đột).
  */
 export function buildSystemPrompt({ member, team, role, project, canAsk = false, skills = [], skillMode = 'tool', takeover = null, required = null, skillTexts = {} }) {
-  const parts = [`Bạn là ${member.name}, ${role.title} của ${team.name} trong một công ty phần mềm.`];
+  const parts = [`Bạn là ${member.name}, ${role.title} của ${team.name} trong một công ty.`];
   if (role.body) parts.push(role.body);
   if (takeover?.team) {
     team = takeover.team;
@@ -139,7 +140,7 @@ export function buildSystemPrompt({ member, team, role, project, canAsk = false,
 /** Lời nhắc hệ thống cho lượt trả lời câu hỏi: ngắn, chỉ đọc, không mang vai trò viết code của người trả lời. */
 export function buildAnswerSystemPrompt({ member, team, role, project, owner = false }) {
   const parts = [owner
-    ? `Bạn là ${member.name}, ${role.title} trong một công ty phần mềm. CHỦ công ty hỏi bạn về dự án.\nChủ không đọc code: trả lời bằng lời thường, vào thẳng câu trả lời, ngắn gọn (thường dưới 200 từ), không nhắc tên hàm; chỉ nêu tên file khi chủ hỏi ở đâu. Đọc code liên quan trước khi trả lời, không đoán; chưa chắc thì nói rõ là chưa chắc. Nếu điều chủ hỏi nên được sửa hoặc thêm, gợi ý một câu ở cuối, đừng tự làm.`
+    ? `Bạn là ${member.name}, ${role.title} trong một công ty. CHỦ công ty hỏi bạn về dự án.\nChủ không đọc code: trả lời bằng lời thường, vào thẳng câu trả lời, ngắn gọn (thường dưới 200 từ), không nhắc tên hàm; chỉ nêu tên file khi chủ hỏi ở đâu. Đọc code liên quan trước khi trả lời, không đoán; chưa chắc thì nói rõ là chưa chắc. Nếu điều chủ hỏi nên được sửa hoặc thêm, gợi ý một câu ở cuối, đừng tự làm.`
     : `Bạn là ${member.name}, ${role.title} của ${team.name}. Một đồng nghiệp cùng team hỏi bạn một câu về công việc họ đang làm.`];
   if (member.strengths?.length) parts.push(`Thế mạnh của bạn: ${member.strengths.join(', ')}.`);
   if (project) {
@@ -203,7 +204,7 @@ export function guardEnv({ root, allow, mode, links = [], commands = [], reads =
 const WRITE_TOOL_NAME = /(write|edit|replace|create|patch|insert|append)/i;
 
 // Phần mở rộng tên file thường gặp, để nhận ra tên file trong mục "File thay đổi" của báo cáo.
-const FILE_EXT = /\.(?:[cm]?[jt]sx?|json|md|mdx|css|scss|sass|less|html?|vue|svelte|astro|sql|prisma|py|rb|go|rs|java|kt|php|cs|yml|yaml|toml|ini|txt|csv|xml|svg|png|jpe?g|gif|webp|sh|ps1|bat|lock|graphql|proto)$/i;
+const FILE_EXT = /\.(?:[cm]?[jt]sx?|json|md|mdx|css|scss|sass|less|html?|vue|svelte|astro|sql|prisma|py|rb|go|rs|java|kt|php|cs|yml|yaml|toml|ini|txt|csv|xml|svg|png|jpe?g|gif|webp|sh|ps1|bat|lock|graphql|proto|docx|pptx|xlsx|pdf|mp4)$/i;
 
 /**
  * Tên file mà nhân viên khai trong mục "File thay đổi" của báo cáo. Dùng để bắt lỗi "báo có file mà nhánh trống"
@@ -550,11 +551,11 @@ export class Runner extends EventEmitter {
     const task = taskId ? this.store.getTask(taskId) : null;
     if (!task) return null;
     const def = TOOLS[name];
-    if (!def || !def.kinds.includes(task.kind)) {
+    if (!def || !def.kinds.includes(task.kind) || (def.studio && !this.scopeTeamOf(task)?.studio)) {
       return { isError: true, text: `Công cụ "${name}" không dùng được trong lượt làm việc này.` };
     }
     try {
-      return { isError: false, text: await def.run({ jobs: this.jobs, epics: this.epics, questions: this.questions, view: (t, a) => this.viewPage(t, a) }, task, args ?? {}) };
+      return { isError: false, text: await def.run({ jobs: this.jobs, epics: this.epics, questions: this.questions, view: (t, a) => this.viewPage(t, a), make: (t, a) => makeFile(this.studioOf(t), a, { browser: this.cfg.browser ?? null }), data: (t, a) => askData(this.studioOf(t), a) }, task, args ?? {}) };
     } catch (err) {
       if (err instanceof UserError || err.constructor?.name === 'JobError') return { isError: true, text: err.message };
       throw err;
@@ -572,9 +573,25 @@ export class Runner extends EventEmitter {
     return true;
   }
 
-  /** Công cụ MCP của một loại lượt; view_page chỉ có khi dự án là trang web mở được và máy có trình duyệt. */
-  toolsFor(kind) {
-    return toolsForKind(kind).filter((t) => t.name !== 'view_page' || this.previews.available());
+  /** Công cụ MCP của một loại lượt; view_page chỉ có khi dự án là trang web mở được và máy có trình duyệt; xưởng tạo file chỉ cho team studio. */
+  toolsFor(kind, { studio = false } = {}) {
+    return toolsForKind(kind).filter((t) => (TOOLS[t.name].studio ? studio : t.name !== 'view_page' || (!studio && this.previews.available())));
+  }
+
+  /** Team mà phạm vi file của lượt này thuộc về: kỹ thuật viên tiếp quản thì là team gốc của việc. */
+  scopeTeamOf(task) {
+    const found = findMember(this.getTeams(), task.member);
+    return found ? this.takeoverOf(task, found)?.team ?? found.team : null;
+  }
+
+  /** Chỗ làm của xưởng tạo file: đúng thư mục và đúng quyền ghi của lượt đang chạy. Lượt duyệt chỉ được đọc bài nộp. */
+  studioOf(task) {
+    const review = task.kind === 'review';
+    const root = review ? this.store.getTask(task.subject_id)?.worktree : task.worktree;
+    if (!root || !fs.existsSync(root)) throw new UserError('Lượt này không có thư mục làm việc riêng.');
+    const team = this.scopeTeamOf(task);
+    const project = this.getProject();
+    return workspace({ root, allow: project?.folders?.[team.id] ?? [], mode: review ? 'readonly' : 'scoped', links: project?.worktreeLinks ?? [] });
   }
 
   /** Mở trang web của dự án bằng mã của lượt đang làm: bài của nhân viên, bài đang duyệt, hoặc mã đã ghép. */
@@ -682,6 +699,16 @@ export class Runner extends EventEmitter {
     } else return this.emitState();
     this.emitState();
     return this.schedule();
+  }
+
+  /** Số vừa hỏi thẳng Claude (engineUsage): mới hơn số đo lúc nhân viên làm việc thì dùng cho huy hiệu và mức trần. */
+  noteUsage({ at, groups }) {
+    const before = this.store.getState('rate_limit', null);
+    if ((before?.seenAt ?? 0) >= at) return;
+    const windows = Object.fromEntries(groups.flatMap((g) => g.windows).filter((w) => !w.model).map((w) => [w.name, { utilization: w.utilization, resetsAt: w.resetsAt }]));
+    if (Object.keys(windows).length === 0) return;
+    this.store.setState('rate_limit', { status: 'allowed', blocked: false, type: null, resetsAt: null, overageStatus: null, isUsingOverage: false, ...before, windows, seenAt: at });
+    this.applyCap();
   }
 
   /** Mức trần đang chặn (để giao diện nói rõ là do chủ đặt, không phải hết hạn mức). */
@@ -900,8 +927,11 @@ export class Runner extends EventEmitter {
     const canAsk = Boolean(this.apiUrl) && state.engine.capabilities.mcp && !isTechnicalTeam(team);
     let mcpConfigFile = null;
     let mcp = null;
-    const askTools = canAsk ? this.toolsFor('work').map((t) => t.name) : [];
-    if (canAsk) {
+    // Kỹ thuật viên tiếp quản việc của team studio vẫn cần xưởng tạo file, dù không được hỏi ai.
+    const studio = scopeTeam.studio === true;
+    const canCall = Boolean(this.apiUrl) && state.engine.capabilities.mcp;
+    const askTools = canCall ? this.toolsFor('work', { studio }).map((t) => t.name).filter((n) => canAsk || TOOLS[n].studio) : [];
+    if (askTools.length) {
       const token = crypto.randomBytes(24).toString('hex');
       state.token = token;
       this.agentRuns.set(token, task.id);
@@ -1046,7 +1076,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
     // Engine không có cờ dòng lệnh cho hook chặn file, skill, lời nhắc hệ thống... thì tự đặt chúng vào thư mục làm việc (prepare).
     const commands = role.tools.includes('Bash') ? project?.allowedCommands ?? [] : [];
     const prepared = state.engine.prepare?.({
-      cwd: task.worktree, runDir, readonly: false, guardMode, root: task.worktree, allow, links, prompt, commands, task, resume, mcp, mcpTools: askTools,
+      cwd: task.worktree, runDir, readonly: false, guardMode, root: task.worktree, allow, links, prompt, commands, task, resume, mcp, mcpTools: askTools, web: role.web === true,
       systemText: fs.readFileSync(systemFile, 'utf8'), skillsDir: pack.dir,
     });
     this.track(task, state, {
@@ -1185,7 +1215,7 @@ Lần chạy trước do ${from} làm nhưng bị dừng vì hết hạn mức. 
       prompt = `${prompt}\n\n${imagesPrompt(pictures, pictures.dir, { planning: !review })}`;
     }
 
-    const mcpTools = this.toolsFor(task.kind).map((t) => t.name);
+    const mcpTools = this.toolsFor(task.kind, { studio: !director && team.studio }).map((t) => t.name);
     const token = crypto.randomBytes(24).toString('hex');
     state.token = token;
     this.agentRuns.set(token, task.id);

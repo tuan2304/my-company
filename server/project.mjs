@@ -71,6 +71,13 @@ export function loadProject(localDir) {
   };
 }
 
+/** Team chưa được khai thư mục trong hồ sơ (hồ sơ cũ, team mới thêm) thì dùng thư mục mặc định của team. Đã khai, kể cả khai [], thì giữ nguyên ý chủ. */
+export function withDefaultFolders(project, teams) {
+  if (!project) return project;
+  const extra = teams.filter((t) => t.defaultFolders?.length && !Object.hasOwn(project.folders, t.id)).map((t) => [t.id, t.defaultFolders]);
+  return extra.length ? { ...project, folders: { ...project.folders, ...Object.fromEntries(extra) } } : project;
+}
+
 /** Dòng nhắc đưa vào lời nhắc của agent; null khi hồ sơ không khai lỗi có sẵn. */
 export function knownFailuresLine(project) {
   const list = project?.knownFailures ?? [];

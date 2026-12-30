@@ -6,6 +6,7 @@ import { estimateText, nextAt, whenText, type Estimate } from '@/lib/plan-time';
 import type { Epic, Task } from '@/lib/types';
 import AttachPicker, { useAttachments } from './ImagePicker';
 import LinkHint from './LinkHint';
+import { wantsFiles } from '@/lib/files-work';
 import WhenPicker from './WhenPicker';
 
 interface Props {
@@ -17,6 +18,8 @@ interface Props {
   onQuick: (task: Task) => void;
   /** Đã cất vào Danh sách ý tưởng. */
   onSaved: () => void;
+  /** Chuyển sang Kho tài liệu; null khi đang ở đó rồi, hoặc đang xem từ xa. */
+  onLibrary?: (() => void) | null;
 }
 
 type Mode = 'epic' | 'quick' | 'ask';
@@ -36,7 +39,7 @@ const readDraft = () => {
 };
 
 /** Giao việc bằng một ô duy nhất. Mặc định Giám đốc lo hết; việc nhỏ thì giao thẳng cho một nhân viên; chỉ hỏi thì không ai sửa gì. */
-export default function EpicForm({ disabled, now, startAsk = false, onCreated, onQuick, onSaved }: Props) {
+export default function EpicForm({ disabled, now, startAsk = false, onCreated, onQuick, onSaved, onLibrary = null }: Props) {
   // Cửa sổ chỉ mở sau khi bấm nút nên luôn chạy ở trình duyệt; lỡ đóng cửa sổ thì phần đang viết vẫn còn.
   const [prompt, setPrompt] = useState(readDraft);
   const attach = useAttachments();
@@ -139,6 +142,12 @@ export default function EpicForm({ disabled, now, startAsk = false, onCreated, o
         />
         {!asking && <LinkHint text={prompt} />}
       </label>
+      {!asking && onLibrary && wantsFiles(prompt) && (
+        <p className="library-hint">
+          <span>Việc này ra file tài liệu hoặc hình ảnh. Làm ở <strong>Kho tài liệu</strong> thì file không lẫn vào dự án đang mở.</span>
+          <button type="button" className="secondary small" onClick={onLibrary}>Chuyển sang Kho tài liệu</button>
+        </p>
+      )}
       <AttachPicker attach={attach} />
       <div className="ask-how">
         <span className="tabs" role="group" aria-label="Cách làm">

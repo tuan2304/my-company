@@ -63,7 +63,7 @@ export function checkFolders(project, teams) {
       `Các khóa này không có tác dụng (id team: ${[...ids].join(', ')}).${unknown.includes('shared') ? ' Khóa "shared" chưa từng được dùng, có thể xóa.' : ''}`));
   }
   const writers = teams.filter((t) => t.members.some((m) => m.name !== t.lead && ['Write', 'Edit'].some((tool) => t.roles[m.role]?.tools.includes(tool))));
-  const empty = writers.filter((t) => folderRules(project.folders[t.id] ?? []).include.length === 0);
+  const empty = writers.filter((t) => folderRules(project.folders[t.id] ?? t.defaultFolders ?? []).include.length === 0);
   const docs = empty.filter((t) => t.requiresFolders);
   const code = empty.filter((t) => !t.requiresFolders);
   if (docs.length) {

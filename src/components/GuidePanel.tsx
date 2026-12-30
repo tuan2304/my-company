@@ -10,6 +10,14 @@ export interface GuideState {
   assigned: boolean;
   received: boolean;
 }
+/** Việc ngoài web và app: bấm vào là lời mẫu nằm sẵn trong ô giao việc. */
+const FILE_WORK: { title: string; text: string; sample: string }[] = [
+  { title: 'Tài liệu và học tập', text: 'Bài Word, slide PowerPoint, bảng Excel.', sample: 'Làm một bài thuyết trình 10 slide về [chủ đề] cho [ai nghe], kèm lời nói cho từng slide. Trả về file PowerPoint.' },
+  { title: 'Nghiên cứu và số liệu', text: 'Tìm hiểu có ghi nguồn, tính và vẽ biểu đồ.', sample: 'Tìm hiểu [chủ đề], so sánh các lựa chọn và ghi nguồn cho từng ý. Trả về báo cáo Word dài khoảng 3 trang.' },
+  { title: 'Marketing và nội dung', text: 'Bài đăng, kịch bản, lịch đăng bài.', sample: 'Viết 5 bài đăng Facebook giới thiệu [sản phẩm] cho [khách hàng], giọng gần gũi, kèm lịch đăng trong 2 tuần.' },
+  { title: 'Thiết kế hình ảnh', text: 'Poster, logo, ảnh bìa, video ngắn.', sample: 'Thiết kế một poster khổ dọc cho [sự kiện], ghi rõ [ngày giờ, địa điểm]. Trả về file PNG và PDF.' },
+];
+
 export type GuideTarget = 'engines' | 'projects' | 'add' | 'work' | 'ideas' | 'notes' | 'mail' | 'settings' | 'schedules' | 'usage' | 'deploy';
 
 interface Props {
@@ -25,7 +33,7 @@ const PEOPLE: [string, string][] = [
   ['Bạn', 'Nói mình muốn gì, duyệt kế hoạch và nhận kết quả.'],
   ['Giám đốc', 'Đọc yêu cầu, lập kế hoạch, chia cho các team và viết báo cáo cuối cùng.'],
   ['Trưởng nhóm', 'Chia việc cho từng người, xem lại bài và trả về nếu chưa đạt.'],
-  ['Nhân viên', 'Viết code, làm giao diện, kiểm thử. Mỗi người làm trên một bản riêng.'],
+  ['Nhân viên', 'Người viết code, người soạn tài liệu, người tìm tin, người vẽ hình. Mỗi người làm trên một bản riêng.'],
 ];
 
 const MORE: { id: GuideTarget; title: string; text: string }[] = [
@@ -52,7 +60,7 @@ const QUESTIONS: [string, ReactNode][] = [
 export default function GuidePanel({ done, onOpen, onTry }: Props) {
   const steps: { ok: boolean; title: string; text: string; label: string; go: () => void }[] = [
     { ok: done.ai, title: 'Nối một AI', text: 'Cần một trong ba: Claude, ChatGPT hoặc Google Antigravity. Dùng gói bạn đang có, không cần khóa API.', label: 'Mở Liên kết AI', go: () => onOpen('engines') },
-    { ok: done.project, title: 'Chọn thư mục dự án', text: 'Bấm Thêm thư mục rồi chọn nơi chứa code của bạn. Chưa có code cũng được, chọn một thư mục trống.', label: 'Mở Dự án', go: () => onOpen('projects') },
+    { ok: done.project, title: 'Chọn thư mục dự án', text: 'Bấm Thêm thư mục rồi chọn nơi chứa code của bạn. Chỉ làm bài viết, slide hay hình ảnh thì bấm Tạo kho tài liệu.', label: 'Mở Dự án', go: () => onOpen('projects') },
     { ok: done.asked, title: 'Hỏi thử một câu', text: 'Giám đốc đọc dự án rồi trả lời, không ai sửa gì. Câu hỏi đã viết sẵn, bạn chỉ cần gửi.', label: 'Hỏi thử', go: () => onTry(FIRST_QUESTION, true) },
     { ok: done.assigned, title: 'Giao việc đầu tiên', text: 'Viết như đang nhắn tin. Nên bắt đầu bằng một việc nhỏ, ví dụ sửa một dòng chữ hay một nút bấm.', label: 'Thêm công việc', go: () => onOpen('add') },
     { ok: done.received, title: 'Duyệt kế hoạch rồi nhận kết quả', text: 'Có kế hoạch hay kết quả chờ bạn thì app báo số ở mục Công việc. Bấm Xem thử trước, ưng rồi mới Đưa vào dự án.', label: 'Mở Công việc', go: () => onOpen('work') },
@@ -84,6 +92,16 @@ export default function GuidePanel({ done, onOpen, onTry }: Props) {
         <dl className="guide-people">
           {PEOPLE.map(([who, what]) => <div key={who}><dt>{who}</dt><dd>{what}</dd></div>)}
         </dl>
+      </section>
+
+      <section>
+        <h3>Không chỉ làm web và app</h3>
+        <p className="muted">Công ty trả về file mở được ngay. Bấm một loại để có lời mẫu, sửa chỗ trong ngoặc vuông rồi gửi. Chưa có thư mục cho mấy việc này thì vào Dự án, bấm Tạo kho tài liệu.</p>
+        <ul className="guide-more">
+          {FILE_WORK.map((w) => (
+            <li key={w.title}><button type="button" onClick={() => onTry(w.sample, false)}><span><strong>{w.title}</strong><span>{w.text}</span></span><Icon name="chevronRight" size={16} /></button></li>
+          ))}
+        </ul>
       </section>
 
       <section>

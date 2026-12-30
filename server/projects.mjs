@@ -209,6 +209,14 @@ export async function addProject(cfg, { path: dir, initGit: allowInit = false })
   return listProjects(cfg).find((p) => p.id === id);
 }
 
+/** Kho tài liệu: một thư mục trong Documents, tạo sẵn cho việc không dính tới code. Gọi lại thì trả về kho đã có. */
+export async function addLibrary(cfg, home = os.homedir()) {
+  const documents = path.join(home, 'Documents');
+  const dir = path.join(fs.existsSync(documents) ? documents : home, 'Kho tai lieu My Company');
+  fs.mkdirSync(dir, { recursive: true });
+  return addProject(cfg, { path: dir, initGit: true });
+}
+
 /**
  * Bỏ khỏi danh sách. Không xóa gì: thư mục dự án, hồ sơ và sổ việc cũ đều còn, thêm lại là thấy.
  * Bỏ dự án đang mở thì trả về dự án cần mở thay (`NONE` nếu không còn dự án nào); không thì trả về null.

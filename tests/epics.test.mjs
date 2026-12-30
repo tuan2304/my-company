@@ -400,8 +400,8 @@ test('tạo yêu cầu: kiểm tra đầu vào, danh sách công cụ theo loạ
   assert.deepEqual(names('dplan'), ['create_team_job', 'get_company_overview', 'set_brief', 'set_contract']);
   assert.deepEqual(names('dreview'), ['create_team_job', 'finish_epic', 'get_company_overview', 'view_page']);
   assert.deepEqual(names('plan'), ['assign_contest', 'assign_to_member', 'get_team_workload']);
-  assert.deepEqual(names('review'), ['review_submission', 'view_page']);
-  assert.deepEqual(names('work'), ['ask_colleague', 'ask_lead', 'ask_owner', 'call_meeting', 'view_page']);
+  assert.deepEqual(names('review'), ['query_data', 'review_submission', 'view_page']);
+  assert.deepEqual(names('work'), ['ask_colleague', 'ask_lead', 'ask_owner', 'call_meeting', 'make_file', 'query_data', 'view_page']);
   assert.deepEqual(names('answer'), [], 'lượt trả lời không có công cụ MCP nào');
 });
 
@@ -435,7 +435,7 @@ test('API của yêu cầu, bảng tải team và nhật ký hội thoại', asy
     assert.equal((await approved.json()).epic.status, 'done');
 
     const workload = await (await get('/api/workload')).json();
-    assert.deepEqual(workload.teams.map((t) => t.id).sort(), ['backend', 'design', 'devops', 'frontend', 'management', 'quality', 'report', 'security', 'technical']);
+    assert.deepEqual(workload.teams.map((t) => t.id).sort(), ['backend', 'design', 'devops', 'docs', 'frontend', 'management', 'marketing', 'media', 'quality', 'report', 'research', 'security', 'technical']);
     const backend = workload.teams.find((t) => t.id === 'backend');
     assert.deepEqual(backend.workers.map((w) => w.name), ['An', 'Bình', 'Hương', 'Khang', 'Nam']);
     assert.equal(workload.teams.find((t) => t.id === 'management').workers.length, 0);

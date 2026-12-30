@@ -189,6 +189,7 @@ export default function Window({ id, title, size, order, active, minimized, flus
       {compact && active && !minimized && <div className="sheet-backdrop" style={{ zIndex: 60 + order }} onClick={onClose} aria-hidden="true" />}
       <section
         ref={node}
+        data-win={id}
         className={`win ${active ? 'active' : ''} ${dragging ? 'dragging' : ''} ${zoomed ? 'zoomed' : ''}`}
         style={style}
         role="dialog"

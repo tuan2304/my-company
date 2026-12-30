@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { Task, TeamSummary } from '@/lib/types';
+import Flip from './Flip';
 
 interface Props {
   tasks: Task[];
@@ -50,7 +51,7 @@ export default function Board({ tasks, teams, onSelect }: Props) {
           </select>
         </div>
       </div>
-      <div className="board">
+      <Flip><div className="board">
         {COLUMNS.map((col) => {
           const items = shown.filter((t) => col.statuses.includes(t.status)).sort((a, b) => (col.ended ? (b.finished_at ?? 0) - (a.finished_at ?? 0) : 0) || b.id - a.id);
           const open = !col.ended || full.includes(col.title);
@@ -60,7 +61,7 @@ export default function Board({ tasks, teams, onSelect }: Props) {
               <h3>{col.title} <span className="muted">({items.length})</span></h3>
               <div className="column-list">
                 {(open ? items : items.slice(0, RECENT)).map((t) => (
-                  <button key={t.id} type="button" className="cardlet" onClick={() => onSelect(t)}>
+                  <button key={t.id} type="button" className="cardlet" data-flip={t.id} onClick={() => onSelect(t)}>
                     <span className="row-title">#{t.id} {t.title}</span>
                     <span className="row-sub">{t.member} · {t.model ?? '?'}{t.revisions > 0 ? ` · bị trả ${t.revisions} lần` : ''}</span>
                   </button>
@@ -75,7 +76,7 @@ export default function Board({ tasks, teams, onSelect }: Props) {
             </section>
           );
         })}
-      </div>
+      </div></Flip>
     </div>
   );
 }

@@ -154,6 +154,50 @@
         "reference/visualize.md": "4bce9bc4303688a88cad08e3ba091fc7756f804b91b89449256df9c59b3ca342"
       }
     },
+    "lam-bang-tinh": {
+      "source": "my-company (tự viết)",
+      "commit": null,
+      "license": null,
+      "excluded": [],
+      "sha256": "9c39588fe32b146a8c7b41a45c52bee6057da5834cb7faf1cea0f300e8a3608f",
+      "files": {
+        "SKILL.md": "595fde82244dbd7c201ffd5f27df10945a2cbcfa525ef5fe54be94c482081606"
+      },
+      "addedAt": "2026-12-29T19:36:18.008Z"
+    },
+    "lam-slide": {
+      "source": "my-company (tự viết)",
+      "commit": null,
+      "license": null,
+      "excluded": [],
+      "sha256": "2eb9bda7a1e0321cf8b5c523b98c5ce7704419c0cc3caf1f646e743dbed6fe15",
+      "files": {
+        "SKILL.md": "0f05a1b53f3f90ecae112b39c7153b09a91add94b12deaac91159ee85be9d411"
+      },
+      "addedAt": "2026-12-29T19:36:18.007Z"
+    },
+    "nghien-cuu-co-nguon": {
+      "source": "my-company (tự viết)",
+      "commit": null,
+      "license": null,
+      "excluded": [],
+      "sha256": "03f5409c497a60cd9902a5c35ac2aa7e26816dd7593891d590082368dc151824",
+      "files": {
+        "SKILL.md": "3ab4aca23552c521edef8597b4c1fa026cebf496bc207e24535d6c7760edf7ad"
+      },
+      "addedAt": "2026-12-29T19:36:18.008Z"
+    },
+    "phan-tich-so-lieu": {
+      "source": "my-company (tự viết)",
+      "commit": null,
+      "license": null,
+      "excluded": [],
+      "sha256": "20c44c71cb0f1b50c27aa8a3ffbc05a5f9d69d871f3f3b3f44d8918c1620c44a",
+      "files": {
+        "SKILL.md": "4afe7826740c27078c8881adb6be611312137b194323070d58fe26df8c377b28"
+      },
+      "addedAt": "2026-12-29T19:36:18.008Z"
+    },
     "ponytail": {
       "source": "DietrichGebert/ponytail/skills/ponytail",
       "commit": "96608e078b2d5ea607c5c3b8b5a54d1c1fba6846",
@@ -405,6 +449,17 @@
         "writing-good-tests.md": "51471c853306ff92ca8bb41dcaea05f31c0e46b03651f8f3c99754b7172f4ae1"
       }
     },
+    "thiet-ke-hinh": {
+      "source": "my-company (tự viết)",
+      "commit": null,
+      "license": null,
+      "excluded": [],
+      "sha256": "4d1af1d9df82b99cff830af387e9f38b354e349f09091d4cf404faf13b5c555d",
+      "files": {
+        "SKILL.md": "f58b06906d8efcc20115a06cddab369f49ecd3dd28b18905b65c462804ebc8ee"
+      },
+      "addedAt": "2026-12-29T19:36:18.009Z"
+    },
     "ui-ux-pro-max": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill/.claude/skills/ui-ux-pro-max",
       "commit": "b7d5353e0130feb8c5574ef1251f8a1db1873ccb",
@@ -474,6 +529,28 @@
       "files": {
         "SKILL.md": "2befe7fc55bcadaa3d97dd9e8efeb633d2561c0ebe74c5a8b17c4d9e7e4520b3"
       }
+    },
+    "viet-noi-dung": {
+      "source": "my-company (tự viết)",
+      "commit": null,
+      "license": null,
+      "excluded": [],
+      "sha256": "ba532d0379cefda368d63b277b0a6dfc99b722db54e35a3722dedde83585965d",
+      "files": {
+        "SKILL.md": "23052aa573d6a3fd7476479faf55a66ada2723ae04463ab46271e9040c6bdc87"
+      },
+      "addedAt": "2026-12-29T19:36:18.008Z"
+    },
+    "viet-tai-lieu": {
+      "source": "my-company (tự viết)",
+      "commit": null,
+      "license": null,
+      "excluded": [],
+      "sha256": "ad4c4bfcc04ccf46f70f2ffd1d23f61827539b1e6cdaa2ce42d9fb1361f70779",
+      "files": {
+        "SKILL.md": "8cdeed8d872fa7d1c4e2650e598f402dd3155f38e561613a27e315ed087cd1b2"
+      },
+      "addedAt": "2026-12-29T19:36:18.007Z"
     },
     "webapp-testing": {
       "source": "anthropics/skills/skills/webapp-testing",

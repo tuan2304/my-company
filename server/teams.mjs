@@ -51,6 +51,8 @@ function readTeam(teamDir, id) {
   const teamFile = path.join(teamDir, 'team.md');
   if (!fs.existsSync(teamFile)) return null;
   const { data, body: teamBody } = readFrontmatterFile(teamFile);
+  // Team làm ra file người dùng mở được (Word, slide, Excel, ảnh, video) bằng xưởng của công ty (server/files), không viết code.
+  const studio = data.studio === true;
 
   const roles = {};
   for (const file of fs.readdirSync(teamDir)) {
@@ -73,7 +75,10 @@ function readTeam(teamDir, id) {
       review_model: reviewModel,
       review_effort: String(meta.review_effort ?? meta.effort ?? DEFAULT_ROLE.effort),
       review_max_turns: Number(meta.review_max_turns ?? meta.max_turns ?? DEFAULT_ROLE.max_turns),
-      tools: asList(meta.tools ?? DEFAULT_ROLE.tools),
+      tools: [...asList(meta.tools ?? DEFAULT_ROLE.tools), ...(meta.web === true ? ['WebSearch', 'WebFetch'] : [])],
+      // Được tìm và đọc trang web công khai (team nghiên cứu, nội dung). Mặc định nhân viên không lên mạng.
+      web: meta.web === true,
+      studio: studio && String(roleId) !== 'lead',
       max_turns: Number(meta.max_turns ?? DEFAULT_ROLE.max_turns),
       timeout_minutes: Number(meta.timeout_minutes ?? DEFAULT_ROLE.timeout_minutes),
       skills: asList(meta.skills),
@@ -112,6 +117,9 @@ function readTeam(teamDir, id) {
     // Team chỉ ghi tài liệu/báo cáo: hồ sơ dự án không khai thư mục cho team thì nhân viên KHÔNG ghi được file nào
     // (thay vì "ghi được mọi nơi" như team viết code).
     requiresFolders: data.requires_folders === true,
+    studio,
+    // Thư mục dùng khi hồ sơ dự án chưa khai cho team này, để team làm được ngay ở mọi dự án.
+    defaultFolders: asList(data.default_folders),
     // Mô tả team (thân team.md): Giám đốc đọc để biết nên giao việc gì cho team này.
     description: teamBody.trim(),
     // "technical": Team Kỹ thuật, chỉ nhận ca lỗi do hệ thống chuyển tới (xem technician.mjs); không ai giao việc cho team này.
@@ -152,6 +160,7 @@ export function summarizeTeams(teams) {
     description: team.description ?? '',
     limits: team.limits,
     requiresFolders: team.requiresFolders === true,
+    studio: team.studio === true,
     kind: team.kind ?? 'work',
     members: team.members.map((m) => {
       const role = team.roles[m.role];

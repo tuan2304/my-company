@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 
 const args = process.argv.slice(2);
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
@@ -12,6 +13,20 @@ if (args[0] === 'login') {
   const mode = process.env.FAKE_CODEX_LOGIN ?? 'chatgpt';
   console.error({ chatgpt: 'Logged in using ChatGPT', key: 'API key configured - ***', none: 'Not logged in' }[mode]);
   process.exit(mode === 'none' ? 1 : 0);
+}
+if (args[0] === 'app-server') {
+  // Đúng thứ tự hỏi đáp đã thử trên bản thật (0.180.0): initialize → initialized → account/rateLimits/read, lẫn vài thông báo ở giữa.
+  let ready = false;
+  for await (const line of readline.createInterface({ input: process.stdin })) {
+    const msg = JSON.parse(line);
+    if (msg.method === 'initialize') { out({ id: msg.id, result: { userAgent: 'x' } }); out({ method: 'configWarning', params: {} }); }
+    if (msg.method === 'initialized') ready = true;
+    if (msg.method === 'account/rateLimits/read') {
+      if (process.env.FAKE_CODEX_LOGIN === 'none') out({ error: { code: -32600, message: 'codex account authentication required to read rate limits' }, id: msg.id });
+      else out({ id: msg.id, result: { rateLimits: { limitId: 'codex', primary: ready ? { usedPercent: 40, windowDurationMins: 300, resetsAt: 4_000_000_000 } : null, secondary: { usedPercent: 12, windowDurationMins: 10_080, resetsAt: 4_000_000_000 } } } });
+    }
+  }
+  process.exit(0);
 }
 if (args[0] === 'debug') {
   const m = (slug, priority, visibility = 'list') => ({ slug, display_name: slug.toUpperCase(), priority, visibility });

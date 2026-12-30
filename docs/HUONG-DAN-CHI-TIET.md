@@ -204,6 +204,26 @@ Văn phòng phản ánh công việc thật, không cần mở bảng việc:
 
 **Thông báo:** khi có thứ chờ chính bạn, tiêu đề tab hiện "(2) Cần bạn quyết · My Company" và có một tiếng chuông nhẹ cho việc *mới* (không rung chuông cho thứ đã chờ sẵn lúc bạn mở trang). Nút "Chuông" ở góc trên bật hoặc tắt tiếng, lựa chọn được nhớ trong trình duyệt. Hệ điều hành bật "giảm chuyển động" thì nhân vật dịch chuyển tức thì, giấy không bay, đèn không nhấp nháy.
 
+**Khu nhà ở:** quanh công ty là một khu phố có đường ngang dọc, vỉa hè, ngã tư với đèn giao thông, xe cộ, công viên và nhà của từng nhân viên. Xe dừng đèn đỏ, người đi bộ chờ đèn rồi mới qua ở vạch; bãi đậu xe có xe ra vào. Bấm **Khu nhà ở** ở góc dưới để nhìn cả xóm, bấm vào một nhà để lại gần. **Đóng mái / Mở mái** đổi cách nhìn mọi nhà cùng lúc. Người rảnh thỉnh thoảng đi bộ về nhà; giao diện tối thì phần lớn về ngủ, nấu ăn, chơi. Có việc là quay lại công ty ngay, việc không phải chờ họ đi bộ.
+
+### Việc ngoài web và app
+
+Bốn team làm ra file bạn mở được ngay, giao việc như bình thường (Giám đốc tự chọn team):
+
+| Team | Làm gì | File nhận được | Thư mục mặc định |
+|---|---|---|---|
+| Tài liệu | Bài luận, báo cáo, slide, bảng tính | .docx, .pptx, .xlsx, .pdf | `tai-lieu` |
+| Nghiên cứu | Tìm hiểu có ghi nguồn, tính số liệu từ Excel hoặc CSV, biểu đồ | .docx, .pdf, .xlsx, .png | `nghien-cuu` |
+| Marketing | Bài đăng, kịch bản, lịch đăng | .md, .docx, .xlsx | `noi-dung` |
+| Hình ảnh | Poster, logo, ảnh bìa, video ngắn không tiếng | .png, .pdf, .svg, .mp4 | `hinh-anh` |
+
+- **Kho tài liệu**: thư mục `Documents/Kho tai lieu My Company`, tạo bằng một nút trong cửa sổ **Dự án**, để file không lẫn vào code.
+- **File kết quả** hiện ngay trong việc đã xong: xem ảnh, phát video, tải về mà chưa cần đưa vào dự án.
+- Nhân viên không chạy phần mềm nào: họ viết nội dung, công ty tự đổi ra file bằng Edge hoặc Chrome chạy ngầm. File nguồn nằm trong thư mục `nguon` để sửa tiếp được.
+- Ảnh và video do nhân viên vẽ bằng mã (chữ, hình khối, chuyển động), không phải ảnh chụp hay ảnh do AI tạo.
+- Số liệu được tính bằng câu lệnh trên file bạn gửi, không cộng nhẩm. Nguồn trên mạng vẫn có thể sai, chỗ quan trọng thì bạn mở link kiểm lại.
+- Muốn đổi thư mục của một team thì khai `folders` trong hồ sơ dự án.
+
 ### Việc lớn cho một team
 
 1. Giám đốc giao một **việc lớn** cho team (hoặc việc định kỳ dùng mẫu của team đó). **Trưởng nhóm** (agent chỉ đọc) đọc code, xem tải của từng người rồi chia thành các việc con bằng công cụ `assign_to_member`.
@@ -297,6 +317,7 @@ Bot là của riêng bạn, tạo ở @BotFather. Mã bot nằm trong `data/tele
 
 - **Nhớ ý bạn** (Cài đặt): tối đa 40 điều, đưa vào lời dặn của mọi vai ở mọi dự án. Khi bạn chê hoặc dặn sửa, công ty hỏi Haiku xem đó có phải sở thích lâu dài không rồi mới nhớ; tắt được, và quên được từng điều.
 - **Chừa hạn mức**: tới mức bạn đặt thì không nhận việc mới bằng Claude tới khi khung đó hồi. Số đo gồm cả phần bạn tự dùng, và chỉ cập nhật khi nhân viên chạy.
+- **Mức dùng**: Claude được hỏi thẳng bằng lệnh `/usage` (không tốn hạn mức) mỗi phút khi cửa sổ Mức dùng đang mở, mỗi 5 phút cho con số ở thanh bên; tính cả lúc bạn tự dùng Claude. Codex cũng mỗi phút, Antigravity mỗi 5 phút, chỉ khi cửa sổ Mức dùng đang mở ở AI đó. Có khung 5 giờ hay chỉ khung tuần là tùy gói. Cần Claude Code đủ mới; bản cũ không trả số thì app dùng số đo lúc nhân viên làm việc gần nhất.
 - **Sao lưu**: mỗi ngày một bản, giữ 7 bản, mặc định ở `My Company sao luu` trong thư mục tài khoản Windows. Gồm cơ sở dữ liệu của mọi dự án, thư mục `local` và cài đặt; không gồm PIN, mã Telegram và code. Khôi phục: tắt công ty rồi chép `data` và `local` trong bản sao đè lên thư mục công ty.
 
 ### Nhiều dự án cùng chạy

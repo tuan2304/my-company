@@ -273,6 +273,49 @@ TOOLS.view_page = {
   run: (ctx, task, args) => ctx.view(task, args),
 };
 
+/** Xưởng tạo file: chỉ cấp cho team khai `studio: true` (runner.toolsFor). */
+TOOLS.make_file = {
+  kinds: ['work'],
+  studio: true,
+  description:
+    'Đổi nội dung bạn đã viết thành file chủ mở được. Viết file nguồn trước (Write), rồi gọi công cụ này; không cần chạy lệnh hay cài gì. ' +
+    'Nguồn và kết quả: .md → .docx .pdf .png; .slides.json → .pptx .pdf; .sheet.json hoặc .csv → .xlsx; .chart.json → .png .svg; .html → .png .jpg .pdf .mp4; .svg → .png .pdf. ' +
+    'Cú pháp từng loại nằm trong skill của bạn. Trả về cảnh báo (chữ tràn, sai số liệu...) và ảnh xem thử để bạn tự nhìn lại.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      source: { type: 'string', description: 'File nguồn, tính từ gốc dự án, ví dụ "tai-lieu/nguon/bao-cao.md".' },
+      outputs: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 4, description: 'Các file cần tạo từ nguồn đó, ví dụ ["tai-lieu/Bao cao.docx", "tai-lieu/Bao cao.pdf"].' },
+      width: { type: 'integer', description: 'Ảnh, video, biểu đồ: bề ngang (px). Bài vuông 1080, đứng 1080 x 1920, ngang 1920 x 1080.' },
+      height: { type: 'integer', description: 'Ảnh, video, biểu đồ: bề cao (px).' },
+      transparent: { type: 'boolean', description: 'PNG nền trong suốt (logo).' },
+      seconds: { type: 'number', description: 'Video: dài bao nhiêu giây, tối đa 60. Ảnh từ trang có chuyển động: chụp ở giây này.' },
+      fps: { type: 'integer', description: 'Video: số hình mỗi giây, 24 tới 30.' },
+    },
+    required: ['source', 'outputs'],
+    additionalProperties: false,
+  },
+  run: (ctx, task, args) => ctx.make(task, args),
+};
+TOOLS.query_data = {
+  kinds: ['work', 'review'],
+  studio: true,
+  description:
+    'Tính trên file số liệu (CSV, TSV, XLSX, JSON) bằng SQL, kết quả đúng tuyệt đối. Bắt buộc dùng thay cho tự cộng nhẩm. ' +
+    'Gọi lần đầu không có sql để xem các bảng, cột và ba dòng đầu; sau đó gọi lại với một câu SELECT của SQLite (có thêm median() và stddev()).',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 6, description: 'File số liệu, tính từ gốc dự án. Mỗi file (mỗi trang tính) là một bảng.' },
+      sql: { type: 'string', description: 'Một câu SELECT hoặc WITH ... SELECT.' },
+      save_as: { type: 'string', description: 'Lưu kết quả ra file .csv này (khi cần làm bảng Excel hay biểu đồ từ nhiều dòng).' },
+    },
+    required: ['files'],
+    additionalProperties: false,
+  },
+  run: (ctx, task, args) => ctx.data(task, args),
+};
+
 export function toolsForKind(kind) {
   return Object.entries(TOOLS)
     .filter(([, def]) => def.kinds.includes(kind))

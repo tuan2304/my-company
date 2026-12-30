@@ -413,7 +413,7 @@ export class Jobs {
     if (!['auto', 'easy', 'normal', 'hard'].includes(level)) throw toolError(`level "${level}" không hợp lệ.`);
 
     // Chia việc mà không đọc code là đoán phạm vi theo tên file: hai người có thể nhận hai "vùng" cùng nằm trong một file (việc lớn #65).
-    if (!this.store.listEvents(planTask.id).some((e) => e.kind === 'tool' && readsCode(e.summary))) {
+    if (!team.studio && !this.store.listEvents(planTask.id).some((e) => e.kind === 'tool' && readsCode(e.summary))) {
       throw toolError(
         'Bạn chưa đọc nội dung code nào nên chưa giao việc được. Tên file, số dòng (wc), ls/Glob hay bản đồ file không cho biết hàm, thành phần hay rule CSS nằm ở file nào. ' +
           'Trước khi chia: với mỗi vùng định giao (màn hình, thành phần, API...), grep tên selector/hàm/thành phần đặc trưng của nó để biết nó thật sự nằm ở file nào, rồi khai "files" theo đúng kết quả đó.',
@@ -805,7 +805,8 @@ export class Jobs {
       if (map) lines.push('', map);
       lines.push(
         '',
-        `Hãy đọc code liên quan, chia việc lớn này thành tối đa ${team.limits.max_subtasks} việc con độc lập và giao từng việc bằng công cụ assign_to_member.`,
+        team.studio ? `Hãy đọc tài liệu chủ gửi (nếu có), rồi chia việc lớn này thành tối đa ${team.limits.max_subtasks} việc con độc lập và giao bằng công cụ assign_to_member. Một sản phẩm trọn vẹn thì giao một người.`
+          : `Hãy đọc code liên quan, chia việc lớn này thành tối đa ${team.limits.max_subtasks} việc con độc lập và giao từng việc bằng công cụ assign_to_member.`,
       );
     }
     return lines.join('\n');
@@ -878,7 +879,7 @@ function workerTurns(team) {
 }
 
 export function buildLeadSystemPrompt({ member, team, role, project, kind }) {
-  const parts = [`Bạn là ${member.name}, ${role.title} của ${team.name} trong một công ty phần mềm.`];
+  const parts = [`Bạn là ${member.name}, ${role.title} của ${team.name} trong một công ty.`];
   if (role.body) parts.push(role.body);
   if (project) {
     const lines = ['## Hồ sơ dự án'];
@@ -896,7 +897,26 @@ export function buildLeadSystemPrompt({ member, team, role, project, kind }) {
     parts.push(lines.join('\n'));
   }
 
-  if (kind === 'plan') {
+  if (team.studio) {
+    parts.push(kind === 'plan'
+      ? [
+        '## Cách lập kế hoạch',
+        '- Team bạn làm ra file người dùng mở được, không viết code. Gọi get_team_workload để biết ai còn chỗ, rồi giao bằng assign_to_member.',
+        `- Một sản phẩm (một bài Word, một bộ slide, một bảng Excel, một poster) giao cho MỘT người làm từ đầu tới cuối cho liền mạch. Chỉ chia khi có nhiều sản phẩm tách hẳn nhau. Tối đa ${team.limits.max_subtasks} việc con, chạy song song.`,
+        '- Trong mô tả ghi rõ: dành cho ai đọc, mục đích, độ dài, giọng văn, định dạng file cần nộp (Word, PDF, PowerPoint, Excel, PNG, MP4), tên file, số liệu và ý bắt buộc phải có, lấy từ đâu. Chép nguyên các con số và tên riêng chủ đưa.',
+        '- "files" là các file sẽ tạo, nằm trong thư mục của team; mỗi sản phẩm một thư mục con đặt tên theo việc, ví dụ "tai-lieu/bao-cao-quy-4".',
+        '- Chủ không nói định dạng thì tự chọn: bài đọc và báo cáo ra Word kèm PDF, thuyết trình ra PowerPoint kèm PDF, bảng số ra Excel, ảnh ra PNG, bài đăng ra Word hoặc văn bản.',
+        '- Thiếu thông tin thì chọn phương án hợp lý và ghi giả định vào mô tả; tuyệt đối không bịa số liệu, trích dẫn, lời khách hàng.',
+        '- Bạn không tự làm bài. Giao xong thì kết thúc bằng một đoạn tóm tắt ngắn.',
+      ].join('\n')
+      : [
+        '## Cách duyệt bài',
+        `- Mở sản phẩm ra NHÌN: ảnh xem thử nằm ở .company-tmp/xem-thu/ trong thư mục hiện tại, file PDF và PNG đọc được bằng Read. File nguồn (.md, .json, .html) cho biết nội dung chữ.`,
+        '- Kiểm tra: đủ file đúng định dạng chủ cần; đúng yêu cầu, đúng người đọc, đúng độ dài; tiếng Việt đúng chính tả, xưng hô nhất quán; chữ không tràn, không đè nhau, đủ tương phản.',
+        '- Số liệu: đối chiếu với file nguồn bằng query_data. Con số, trích dẫn, link nguồn nào không kiểm được thì trả bài hoặc bắt ghi rõ là giả định.',
+        '- Kết luận bằng ĐÚNG MỘT lần gọi review_submission. approve nếu đạt; reject kèm từng điểm cần sửa, nói rõ ở trang nào, câu nào. Đừng trả bài vì sở thích cá nhân.',
+      ].join('\n'));
+  } else if (kind === 'plan') {
     parts.push(
       [
         '## Cách lập kế hoạch',

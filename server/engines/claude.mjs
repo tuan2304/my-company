@@ -1,4 +1,5 @@
 import { mcpName } from '../agent-tools.mjs';
+import { UserError } from '../errors.mjs';
 import { sanitizedEnv } from '../guard.mjs';
 
 /**
@@ -173,6 +174,32 @@ export function buildGuardSettings(guardScript, { gateScript = null } = {}) {
   };
 }
 
+const LIMITS = { session: 'five_hour', weekly_all: 'seven_day' };
+
+/**
+ * Số liệu của lệnh /usage chạy nền: dòng `assistant` mang `usage_report.rate_limits.limits[]` { kind, percent 0-100, resets_at, scope }.
+ * Lệnh này chạy tại chỗ, không gọi model nên không tốn hạn mức. Phân loại theo `kind`, không theo nhãn chữ.
+ * Khung riêng của một model (weekly_scoped) để tên model trong `model`.
+ */
+export function parseClaudeUsage(text) {
+  for (const line of String(text).split('\n')) {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const limits = msg?.usage_report?.rate_limits?.limits;
+    if (!Array.isArray(limits)) continue;
+    return limits.filter((l) => typeof l?.percent === 'number').map((l) => {
+      const at = Date.parse(l.resets_at ?? '');
+      const model = l.scope?.model?.display_name ?? null;
+      return { name: LIMITS[l.kind] ?? 'seven_day', model: LIMITS[l.kind] ? null : model ?? String(l.kind), utilization: Math.min(1, Math.max(0, l.percent / 100)), left: null, resetsAt: Number.isFinite(at) ? at : null };
+    });
+  }
+  return [];
+}
+
 export const claudeEngine = {
   id: 'claude',
   label: 'Claude Code',
@@ -245,6 +272,18 @@ export const claudeEngine = {
       }
     }
     return out;
+  },
+
+  /** Hạn mức thật lúc này, tính cả phần chủ tự dùng Claude ở nơi khác. */
+  async usage(cfg, { run }) {
+    let text;
+    try {
+      text = await run(cfg.claudeBin, [...(cfg.claudeArgsPrefix ?? []), '-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}']);
+    } catch {
+      throw new UserError('Chưa hỏi được hạn mức của Claude Code. Kiểm tra mạng và đăng nhập, hoặc chạy "claude update".');
+    }
+    const windows = parseClaudeUsage(text);
+    return windows.length ? [{ name: '', windows }] : [];
   },
 
   /** Kiểm tra cài đặt và đăng nhập. Chỉ chạy lệnh trạng thái, không tốn hạn mức. */

@@ -62,7 +62,7 @@ export default function Sidebar({ mini, onMini, status, online, groups, projects
   };
 
   const row = (item: { key: string; className?: string; label: string; icon: ReactNode; end?: ReactNode; title?: string; pressed?: boolean; disabled?: boolean; onClick: () => void }) => (
-    <button key={item.key} type="button" className={`sb-item ${item.className ?? ''}`} data-tip={item.label} title={mini ? undefined : item.title} aria-pressed={item.pressed} disabled={item.disabled} onClick={item.onClick}>
+    <button key={item.key} type="button" data-for={item.key} className={`sb-item ${item.className ?? ''}`} data-tip={item.label} title={mini ? undefined : item.title} aria-pressed={item.pressed} disabled={item.disabled} onClick={item.onClick}>
       <span className="sb-ico">{item.icon}</span>
       <span className="sb-label">{item.label}</span>
       {item.end}

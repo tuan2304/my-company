@@ -6,7 +6,7 @@ import { isPrivateHost, openBrowser, SIZES } from './browser.mjs';
 
 /**
  * Link tham khảo chủ dán vào mô tả việc: công ty tự mở trang bằng trình duyệt riêng, chụp ảnh và ghi lại chữ, màu, phông chữ, rồi đưa cho
- * người làm xem như file. Nhân viên không được tự lên mạng: chỉ những trang chính chủ đưa mới được mở, và nội dung trang chỉ là dữ liệu.
+ * người làm xem như file. Người viết code không được tự lên mạng: chỉ những trang chính chủ đưa mới được mở, và nội dung trang chỉ là dữ liệu.
  */
 
 const MAX_LINKS = 4;

@@ -306,7 +306,7 @@ const PROMPT_FILE_LIMIT = 12_000;
  *   (skill đã duyệt), AGENTS.md (lời nhắc hệ thống). Tất cả đều được loại khỏi commit (workspaceExcludes).
  * - Lượt chỉ đọc (trả lời câu hỏi, lập kế hoạch, duyệt bài) chạy từ thư mục riêng của lượt (`runDir`) với `--add-dir` trỏ vào thư mục thật, để không ghi gì vào dự án.
  */
-export function prepareAgyRun({ cwd, runDir, readonly, guardMode = null, root, allow = [], links = [], commands = [], checks = [], reads = [], mcp = null, mcpTools = [], systemText = '', skillsDir = null, prompt = '' }) {
+export function prepareAgyRun({ cwd, runDir, readonly, guardMode = null, root, allow = [], links = [], commands = [], checks = [], reads = [], mcp = null, mcpTools = [], web = false, systemText = '', skillsDir = null, prompt = '' }) {
   const base = readonly ? runDir : cwd;
   const agentsDir = path.join(base, '.agents');
   const guardDir = path.join(agentsDir, GUARD_DIR_NAME);
@@ -316,7 +316,7 @@ export function prepareAgyRun({ cwd, runDir, readonly, guardMode = null, root, a
   const mark = path.join(runDir, 'agy-guard.mark');
   fs.rmSync(mark, { force: true });
   const promptFile = path.join(agentsDir, 'task-prompt.md');
-  writeUtf8(path.join(guardDir, 'config.json'), JSON.stringify({ root, allow, links, mode: readonly ? 'readonly' : guardMode ?? 'worker', mcp: Boolean(mcp), checks, reads, files: [promptFile, path.join(base, 'AGENTS.md')], mark }, null, 2));
+  writeUtf8(path.join(guardDir, 'config.json'), JSON.stringify({ root, allow, links, mode: readonly ? 'readonly' : guardMode ?? 'worker', mcp: Boolean(mcp), web: web && !readonly, checks, reads, files: [promptFile, path.join(base, 'AGENTS.md')], mark }, null, 2));
   const mcpFile = path.join(agentsDir, 'mcp_config.json');
   if (mcp) {
     writeUtf8(mcpFile, JSON.stringify({

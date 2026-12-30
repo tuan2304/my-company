@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import type { IntegrationInfo, PushMainInfo } from '@/lib/types';
 import CompareSection from './CompareSection';
 import PreviewSection from './PreviewSection';
+import ResultFiles from './ResultFiles';
 
 interface Props {
   kind: 'task' | 'job' | 'epic';
@@ -26,6 +27,7 @@ export default function IntegratePanel({ kind, id }: Props) {
   const onChanged = useCallback(() => setVersion((v) => v + 1), []);
   return (
     <>
+      <ResultFiles kind={kind} id={id} />
       <CompareSection kind={kind} id={id} />
       <PreviewSection kind={kind} id={id} />
       <IntegrateSection kind={kind} id={id} version={version} onChanged={onChanged} />
@@ -203,7 +205,8 @@ function PushMainSection({ kind, id, version, onChanged }: SectionProps) {
   }
 
   if (loadError) return <p className="error">{loadError}</p>;
-  if (!info || info.state === 'not_ready' || info.state === 'missing' || !info.branch) return null;
+  // Dự án không nối GitHub (như Kho tài liệu) thì không có gì để push.
+  if (!info || info.noRemote || info.state === 'not_ready' || info.state === 'missing' || !info.branch) return null;
   const target = info.target ?? 'main';
   const remoteRef = `${info.remote}/${target}`;
 

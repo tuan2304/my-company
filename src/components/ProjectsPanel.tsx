@@ -68,13 +68,15 @@ interface Props {
   onPicking: (on: boolean) => void;
   error: string | null;
   onReload: () => void;
+  /** Tạo Kho tài liệu và chuyển sang; null khi đã có. */
+  onLibrary: (() => void) | null;
   onOpen: (project: ProjectEntry) => void;
   /** Vừa bỏ dự án đang mở: máy chủ đang chuyển sang dự án này ("none" nếu không còn dự án nào). */
   onSwitch: (id: string) => void;
 }
 
 /** Danh sách dự án của công ty: thêm bằng cách chọn thư mục, bấm để chuyển sang dự án khác. */
-export default function ProjectsPanel({ projects, canAdd, picking, onPicking, error, onReload, onOpen, onSwitch }: Props) {
+export default function ProjectsPanel({ projects, canAdd, picking, onPicking, error, onReload, onLibrary, onOpen, onSwitch }: Props) {
   const [asking, setAsking] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
@@ -115,7 +117,7 @@ export default function ProjectsPanel({ projects, canAdd, picking, onPicking, er
         <div className="projects-empty">
           <Folder size={84} />
           <h3>Chưa có dự án nào</h3>
-          <p className="muted">Thêm thư mục code của bạn để công ty bắt đầu làm việc.</p>
+          <p className="muted">Thêm thư mục code của bạn, hoặc tạo Kho tài liệu nếu bạn cần bài viết, slide, số liệu, hình ảnh.</p>
         </div>
       )}
       {projects && projects.length > 0 && (
@@ -144,7 +146,10 @@ export default function ProjectsPanel({ projects, canAdd, picking, onPicking, er
         </ul>
       )}
       {canAdd ? (
-        <button type="button" className="projects-add" onClick={() => onPicking(true)}><Icon name="plus" size={18} />Thêm thư mục</button>
+        <div className="projects-actions">
+          <button type="button" className="projects-add" onClick={() => onPicking(true)}><Icon name="plus" size={18} />Thêm thư mục</button>
+          {onLibrary && <button type="button" className="secondary projects-add" title="Một thư mục trong Documents, dành cho Word, slide, Excel, hình ảnh, video" onClick={onLibrary}><Icon name="folder" size={18} />Tạo Kho tài liệu</button>}
+        </div>
       ) : (
         <p className="muted">Muốn thêm thư mục mới, hãy làm trên máy tính đang chạy công ty.</p>
       )}

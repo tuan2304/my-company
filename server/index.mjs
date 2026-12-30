@@ -28,8 +28,9 @@ import { Gmail } from './gmail.mjs';
 import { Telegram } from './telegram.mjs';
 import { inspectFailure, recoverTask } from './recovery.mjs';
 import { loginPage } from './login-page.mjs';
-import { loadProject } from './project.mjs';
-import { addProject, browse, checkFolder, listProjects, ProjectError, removeProject } from './projects.mjs';
+import { loadProject, withDefaultFolders } from './project.mjs';
+import { addLibrary, addProject, browse, checkFolder, listProjects, ProjectError, removeProject } from './projects.mjs';
+import { listResults, readResult, sendResult } from './results.mjs';
 import { PushService } from './push.mjs';
 import { collectRanks } from './ranks.mjs';
 import { reportToMarkdown, weeklyReport } from './report.mjs';
@@ -130,7 +131,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
   const reload = () => {
     try {
       config.teams = loadTeams({ teamsDir: cfg.teamsDir, localTeamsDir: path.join(cfg.sharedLocalDir, 'teams') });
-      config.project = loadProject(cfg.localDir);
+      config.project = withDefaultFolders(loadProject(cfg.localDir), config.teams);
       config.error = null;
     } catch (err) {
       config.error = err.message;
@@ -297,7 +298,7 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
       const taskId = runner.agentRuns.get(token);
       const agentTask = taskId ? store.getTask(taskId) : null;
       if (!agentTask) return sendJson(res, 401, { error: 'Mã thông báo không hợp lệ hoặc lượt làm việc đã kết thúc.' });
-      if (method === 'GET' && pathname === '/api/agent/tools') return sendJson(res, 200, { tools: runner.toolsFor(agentTask.kind) });
+      if (method === 'GET' && pathname === '/api/agent/tools') return sendJson(res, 200, { tools: runner.toolsFor(agentTask.kind, { studio: runner.scopeTeamOf(agentTask)?.studio === true }) });
       if (method === 'POST' && pathname === '/api/agent/call') {
         const body = await readJson(req);
         const reply = await runner.callAgentTool(token, String(body.name ?? ''), body.arguments ?? {});
@@ -390,6 +391,11 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
           local();
           return sendJson(res, 200, { folder: await checkFolder((await readJson(req)).path, { toolDir: cfg.toolDir }) });
         }
+        // Kho tài liệu: thư mục riêng cho việc không dính tới code (bài viết, slide, số liệu, hình ảnh).
+        if (method === 'POST' && pathname === '/api/projects/library') {
+          local();
+          return sendJson(res, 201, { project: await addLibrary(cfg) });
+        }
         if (method === 'POST' && pathname === '/api/projects') {
           local();
           const body = await readJson(req);
@@ -447,7 +453,11 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
 
     // Hạn mức của một AI, hỏi thẳng công cụ của AI đó khi chủ mở xem.
     const usageMatch = pathname.match(/^\/api\/engines\/([a-z]+)\/usage$/);
-    if (usageMatch && method === 'GET') return sendJson(res, 200, { usage: await engineUsage(cfg, usageMatch[1], { fresh: url.searchParams.get('refresh') === '1' }) });
+    if (usageMatch && method === 'GET') {
+      const usage = await engineUsage(cfg, usageMatch[1], { fresh: url.searchParams.get('refresh') === '1' });
+      if (usageMatch[1] === 'claude' && usage?.groups.length) each((r) => r.noteUsage(usage));
+      return sendJson(res, 200, { usage });
+    }
 
     // Liên kết AI: chủ chọn engine nào dùng và thứ tự ưu tiên. Chỉ cho liên kết engine đã cài (và không báo "chưa đăng nhập").
     if (method === 'POST' && pathname === '/api/engines') {
@@ -542,6 +552,16 @@ export async function startServer({ cfg, dev = false, withUi = true, uiHandler =
         push('integrated', { kind, id });
         return sendJson(res, 200, result);
       }
+    }
+
+    // ---- File kết quả (Word, slide, Excel, ảnh, video): xem và tải về từ nhánh của việc ----
+    const resultMatch = pathname.match(/^\/api\/results\/(task|job|epic)\/(\d+)(\/file)?$/);
+    if (resultMatch && method === 'GET') {
+      const folders = config.teams.filter((t) => t.studio).flatMap((t) => config.project?.folders?.[t.id] ?? []);
+      const from = { store, projectRoot: cfg.projectRoot, kind: resultMatch[1], id: Number(resultMatch[2]), folders };
+      if (!resultMatch[3]) return sendJson(res, 200, { files: await listResults(from) });
+      const file = await readResult(from, url.searchParams.get('path') ?? '');
+      return file ? sendResult(req, res, file, url.searchParams.has('tai')) : sendJson(res, 404, { error: 'Không thấy file này.' });
     }
 
     // ---- Hoàn tác một lần đưa vào dự án, và đưa lại ----

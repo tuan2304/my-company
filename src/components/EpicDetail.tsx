@@ -13,6 +13,7 @@ import CompareSection from './CompareSection';
 import FollowUp from './FollowUp';
 import IntegratePanel from './IntegratePanel';
 import PreviewSection from './PreviewSection';
+import ResultFiles from './ResultFiles';
 import WhenPicker from './WhenPicker';
 
 interface Props {
@@ -107,6 +108,7 @@ export default function EpicDetail({ epic, jobs, directorTasks, selectedJobId, s
         <section className="gate">
           <h3>Kết quả đang chờ bạn duyệt</h3>
           {report}
+          {epic.merge_branch && <ResultFiles kind="epic" id={epic.id} />}
           {epic.merge_branch && <CompareSection kind="epic" id={epic.id} />}
           {epic.merge_branch && <PreviewSection kind="epic" id={epic.id} />}
           {followUp}

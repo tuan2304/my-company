@@ -307,5 +307,21 @@ async function makePage(cdp, policy) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, Buffer.from(data, 'base64'));
     },
+    /** Ảnh đúng khung nhìn, trả về Buffer. `transparent`: nền trong suốt (PNG). */
+    async image({ format = 'png', quality, transparent = false, clip = null } = {}) {
+      if (transparent) await send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+      const { data } = await send('Page.captureScreenshot', { format, ...(quality ? { quality } : {}), captureBeyondViewport: Boolean(clip), ...(clip ? { clip: { scale: 1, ...clip } } : {}) });
+      if (transparent) await send('Emulation.setDefaultBackgroundColorOverride', {});
+      return Buffer.from(data, 'base64');
+    },
+    /** In trang ra PDF; lề tính bằng cm [trên, phải, dưới, trái]. Trang tự khai khổ giấy bằng @page thì theo khổ đó. */
+    async pdf({ margins = [0, 0, 0, 0], header = '', footer = '' } = {}) {
+      const [marginTop, marginRight, marginBottom, marginLeft] = margins.map((cm) => cm / 2.54);
+      const { data } = await send('Page.printToPDF', {
+        printBackground: true, preferCSSPageSize: true, paperWidth: 8.27, paperHeight: 11.69, marginTop, marginRight, marginBottom, marginLeft,
+        displayHeaderFooter: Boolean(header || footer), headerTemplate: header || '<span></span>', footerTemplate: footer || '<span></span>',
+      });
+      return Buffer.from(data, 'base64');
+    },
   };
 }

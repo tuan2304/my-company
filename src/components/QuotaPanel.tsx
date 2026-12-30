@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { formatClock, formatCountdown, formatWhen, liveUsage, windowLabel } from '@/lib/format';
 import type { CompanyState, EngineUsage } from '@/lib/types';
@@ -24,8 +24,10 @@ function Meter({ label, window: w, now }: { label: string; window: { utilization
   );
 }
 
-/** Hạn mức hỏi thẳng công cụ của AI (Antigravity). Chỉ đọc khi mở xem hoặc bấm Đo lại. */
-function LiveUsage({ id, label, now }: { id: string; label: string; now: number }) {
+/**
+ * Hạn mức hỏi thẳng công cụ của AI. `every`: tự hỏi lại sau chừng ấy mili giây khi cửa sổ đang mở và nhìn thấy được. `fallback`: hiện khi không hỏi được.
+ */
+function LiveUsage({ id, label, now, every, fallback = null }: { id: string; label: string; now: number; every: number; fallback?: ReactNode }) {
   const [usage, setUsage] = useState<EngineUsage | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -42,22 +44,26 @@ function LiveUsage({ id, label, now }: { id: string; label: string; now: number 
   }, [id]);
   useEffect(() => {
     const timer = setTimeout(() => void load(false), 0);
-    return () => clearTimeout(timer);
-  }, [load]);
+    const again = setInterval(() => { if (!document.hidden) void load(false); }, every);
+    return () => { clearTimeout(timer); clearInterval(again); };
+  }, [load, every]);
+
+  const none = !busy && (usage?.groups.length ?? 0) === 0;
 
   return (
     <>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && !(none && fallback) && <p className="error" role="alert">{error}</p>}
       {!usage && busy && <p className="muted" role="status">Đang hỏi {label}, mất vài giây...</p>}
-      {!busy && !error && (usage?.groups.length ?? 0) === 0 && <p className="muted">{label} không báo số hạn mức cho tài khoản này.</p>}
+      {none && fallback}
+      {none && !fallback && !error && <p className="muted">{label} không báo số hạn mức cho tài khoản này.</p>}
       {usage?.groups.map((g) => (
         <section key={g.name} className="quota-group" aria-label={g.name}>
-          <h4>{g.name}</h4>
-          {g.windows.map((w) => <Meter key={w.name} label={windowLabel(w.name)} window={w} now={now} />)}
+          {g.name && <h4>{g.name}</h4>}
+          {g.windows.map((w) => <Meter key={`${w.name}-${w.model ?? ''}`} label={w.model ? `${windowLabel(w.name)}, riêng ${w.model}` : windowLabel(w.name)} window={w} now={now} />)}
         </section>
       ))}
       <div className="quota-foot">
-        <p className="muted">{usage && now > 0 ? `Đo lúc ${formatWhen(usage.at, now)}, tính cả lúc bạn tự dùng ${label}.` : ''}</p>
+        <p className="muted">{usage && usage.groups.length > 0 && now > 0 ? `Số thật lúc ${formatWhen(usage.at, now)}, tính cả lúc bạn tự dùng ${label}. Tự cập nhật mỗi ${every > 60_000 ? `${every / 60_000} phút` : 'phút'} khi cửa sổ này mở.` : ''}</p>
         <button type="button" className="secondary small" disabled={busy} onClick={() => void load(true)}>{busy ? 'Đang đo...' : 'Đo lại'}</button>
       </div>
     </>
@@ -104,16 +110,17 @@ export default function QuotaPanel({ company, now }: { company: CompanyState; no
           })}
         </ul>
       )}
-      {shown.id === 'agy' && <LiveUsage key={shown.id} id={shown.id} label={shown.label} now={now} />}
-      {shown.id === 'codex' && <p className="muted">Công ty chưa đọc được số của {shown.label}, chỉ biết khi nào hết. Muốn xem số, mở cửa sổ lệnh, chạy “codex” rồi gõ /status.</p>}
+      {shown.id !== 'claude' && <LiveUsage key={shown.id} id={shown.id} label={shown.label} now={now} every={shown.id === 'agy' ? 300_000 : 60_000} />}
       {shown.id === 'claude' && (
-        <>
-          {windows.length === 0 && !paused && <p className="muted">Chưa có số liệu hạn mức. Sẽ hiện sau lần chạy đầu tiên.</p>}
-          {windows.map(([name, w]) => <Meter key={name} label={windowLabel(name)} window={w} now={now} />)}
-          {limit && windows.length > 0 && now > 0 && (
-            <p className="muted quota-note">Số đo lúc {formatWhen(limit.seenAt, now)}, lần gần nhất nhân viên làm việc. Bạn tự dùng Claude ở nơi khác thì ở đây chưa biết.</p>
-          )}
-        </>
+        <LiveUsage key="claude" id="claude" label={shown.label} now={now} every={60_000} fallback={(
+          <>
+            {windows.length === 0 && !paused && <p className="muted">Chưa có số liệu hạn mức. Sẽ hiện sau lần chạy đầu tiên.</p>}
+            {windows.map(([name, w]) => <Meter key={name} label={windowLabel(name)} window={w} now={now} />)}
+            {limit && windows.length > 0 && now > 0 && (
+              <p className="muted quota-note">Số đo lúc {formatWhen(limit.seenAt, now)}, lần gần nhất nhân viên làm việc. Bạn tự dùng Claude ở nơi khác thì ở đây chưa biết.</p>
+            )}
+          </>
+        )} />
       )}
     </div>
   );

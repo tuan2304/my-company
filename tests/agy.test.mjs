@@ -252,7 +252,7 @@ test('prepareAgyRun (worker): đặt hook, guard + config, skill và AGENTS.md v
     assert.equal(hooks['my-company'].PreToolUse[0].hooks[0].command, 'node company-guard/agy-guard.mjs', 'không dấu ngoặc kép (agy làm hỏng chúng trên Windows)');
     const config = JSON.parse(fs.readFileSync(path.join(wt, '.agents', 'company-guard', 'config.json'), 'utf8'));
     const { files, mark, ...rules } = config;
-    assert.deepEqual(rules, { root: wt, allow: ['src'], links: ['node_modules'], mode: 'worker', mcp: false, checks: [], reads: [] });
+    assert.deepEqual(rules, { root: wt, allow: ['src'], links: ['node_modules'], mode: 'worker', mcp: false, web: false, checks: [], reads: [] });
     assert.ok(files.every((f) => f.startsWith(wt)));
     assert.equal(mark, run.mark);
     assert.ok(!fs.existsSync(path.join(wt, '.agents', 'mcp_config.json')));
@@ -694,7 +694,6 @@ test('hạn mức Antigravity: đổi phần còn lại thành phần đã dùng
     assert.deepEqual(groups.map((g) => g.name), ['Gemini', 'Claude và GPT']);
     assert.deepEqual(groups[0].windows.map((w) => [w.name, w.utilization]), [['five_hour', 0], ['seven_day', 0.25]]);
     assert.deepEqual(groups[1].windows.map((w) => w.utilization), [null, 0.95]);
-    assert.equal(await engineUsage(c, 'claude'), null, 'Claude có số từ mỗi lượt làm việc, không hỏi riêng');
     assert.deepEqual(parseAgyUsage('{"x":1}'), []);
     await assert.rejects(agyEngine.usage(c, { run: async () => 'chữ thường' }), /dạng số liệu lạ/);
     await assert.rejects(agyEngine.usage(c, { run: async () => { throw new Error('x'); } }), /Chưa đọc được hạn mức/);

@@ -6,6 +6,7 @@ import type { Epic, EpicStatus, Job, JobStatus, Task, TaskStatus } from '@/lib/t
 import {
   defaultTab, groupWork, KIND_TAG, TAB_LABEL, tabOf, type NeedRef, type WorkItem, type WorkKind, type WorkTab,
 } from '@/lib/work-groups';
+import Flip from './Flip';
 import { Icon } from './ui';
 
 export interface Crumb {
@@ -121,7 +122,7 @@ export default function WorkPanel({ epics, jobs, tasks, needs, now, selected, se
               {!query && tab === 'need' && groups.counts.active > 0 && <> Có {groups.counts.active} việc đang chạy.</>}
             </p>
           )}
-          {sections.map((section) => {
+          <Flip>{sections.map((section) => {
             const sectionKey = `${tab}:${section.key}`;
             // Đang tìm thì hiện hết kết quả; việc đang mở luôn nằm trong phần nhìn thấy.
             const first = isOld(tab, section.key) && !query ? OLD : PAGE;
@@ -140,7 +141,7 @@ export default function WorkPanel({ epics, jobs, tasks, needs, now, selected, se
                     const key = `${item.kind}:${item.id}`;
                     const current = key === selKey || (key === rootKey && !section.items.some((i) => `${i.kind}:${i.id}` === selKey));
                     return (
-                      <li key={key}>
+                      <li key={key} data-flip={key}>
                         <button
                           type="button"
                           className={`witem tone-${TONE[section.key] ?? 'muted'}`}
@@ -177,7 +178,7 @@ export default function WorkPanel({ epics, jobs, tasks, needs, now, selected, se
                 )}
               </section>
             );
-          })}
+          })}</Flip>
         </div>
       </section>
 

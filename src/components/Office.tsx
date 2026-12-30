@@ -6,6 +6,7 @@ import { taskModelLabel } from '@/lib/engines';
 import { api } from '@/lib/api';
 import type { EngineInfo, Epic, Job, PersonRank, Task, TeamSummary } from '@/lib/types';
 import { diffFlows, type Snapshot } from '@/office/flow';
+import { HOBBY_LABEL, layoutVillage, type HomeSpot } from '@/office/homes';
 import { countByTeam, layoutBuilding } from '@/office/layout';
 import { createPixelScene } from '@/office/pixel';
 import type { OfficeScene } from '@/office/scene-types';
@@ -65,6 +66,16 @@ function chromeInsets() {
   return { top: (bar?.bottom ?? 0) + 10, bottom: dock ? window.innerHeight - dock.top + 10 : 66, left: sidebarSpace() };
 }
 
+const ROOFS = 'my-company.roofs';
+const readRoofs = () => {
+  try {
+    return localStorage.getItem(ROOFS) !== '0';
+  } catch {
+    return true;
+  }
+};
+const AT_HOME: Record<HomeSpot, string> = { bed: 'Đang ngủ ở nhà.', sofa: 'Đang ngồi đọc sách ở nhà.', desk: 'Đang ngồi máy tính ở nhà.', stove: 'Đang nấu ăn ở nhà.', hobby: 'Đang làm việc mình thích ở nhà.', yard: 'Đang ở ngoài sân nhà mình.' };
+
 export default function Office({ teams, tasks, jobs, epics, lastTool, engines = [], pausedUntil, now, sideMini, seasonChoice, onOpenTask }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
@@ -79,8 +90,14 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
   const rosterKey = JSON.stringify(teams.map((t) => [t.id, t.name, t.lead, t.members.map((m) => [m.name, m.role, m.title, m.model, m.isLead])]));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const building = useMemo(() => layoutBuilding(teams), [rosterKey]);
+  // Nhà của nhân viên rải quanh công ty: mỗi người một nhà, cả tòa dùng chung một xóm.
+  const village = useMemo(() => layoutVillage(building.people, building.floors[0].walls), [building]);
   // Mỗi tầng một bộ mô phỏng, giữ ở đây (không phải trong bộ vẽ) để đổi tầng hay đổi sáng/tối mà mọi người không bị đặt lại từ bàn.
-  const sims = useMemo(() => building.floors.map((f) => new OfficeSim(f, !reducedMotion)), [building, reducedMotion]);
+  const sims = useMemo(() => building.floors.map((f) => new OfficeSim(f, !reducedMotion, village)), [building, reducedMotion, village]);
+  const [place, setPlace] = useState<'office' | 'homes'>('office');
+  const placeRef = useRef(place);
+  const [roofsOff, setRoofsOff] = useState(readRoofs);
+  const roofsRef = useRef(roofsOff);
   const floorIndex = Math.min(floor, building.floors.length - 1);
   const layout = building.floors[floorIndex];
   const sim = sims[floorIndex];
@@ -101,10 +118,17 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
   const requests = useMemo(() => ownerRequests(epics, jobs, tasks), [epics, jobs, tasks]);
   const counts = useMemo(() => countByTeam(building), [building]);
 
+  // Đổi sáng/tối không dựng lại cảnh (dựng lại là khựng): chỉ báo cho bộ vẽ đang mở. Đứng trước effect dựng cảnh để cảnh mới lấy đúng buổi.
+  const darkRef = useRef(dark);
+  useEffect(() => {
+    darkRef.current = dark;
+    sceneRef.current?.setNight(dark);
+  }, [dark]);
+
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
-    const office = createPixelScene(host, layout, { dark, reducedMotion, onSelect: setSelected, insets: chromeInsets, season }, sim);
+    const office = createPixelScene(host, layout, { dark: darkRef.current, reducedMotion, onSelect: setSelected, insets: chromeInsets, season, village, others: sims, startAt: placeRef.current, roofsOff: roofsRef.current }, sim);
     sceneRef.current = office;
     // Cho phép kiểm thử bằng trình duyệt tự động tìm vị trí nhân vật trên màn hình (không phải biến toàn cục).
     (host as HTMLDivElement & { officeApi?: OfficeScene }).officeApi = office;
@@ -112,11 +136,41 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
       office.dispose();
       sceneRef.current = null;
     };
-  }, [layout, sim, reducedMotion, dark, season]);
+  }, [layout, sim, sims, village, reducedMotion, season]);
+
+  // Giao diện tối là ban đêm: phần lớn người rảnh đi bộ về nhà, sáng lại đi làm.
+  useEffect(() => {
+    for (const s of sims) s.setNight(dark);
+  }, [sims, dark]);
+
+  const setRoofs = (off: boolean) => {
+    setRoofsOff(off);
+    roofsRef.current = off;
+    sceneRef.current?.setRoofs(off);
+    try {
+      localStorage.setItem(ROOFS, off ? '1' : '0');
+    } catch {
+      // trình duyệt chặn lưu: lần sau lại mở mái như mặc định
+    }
+  };
+  /** Sang nhà kế bên trong xóm. */
+  const nextHouse = (step: number) => {
+    const list = village.houses;
+    const i = list.findIndex((h) => h.name === selected);
+    const to = list[(i + step + list.length) % list.length];
+    setSelected(to.name);
+    sceneRef.current?.visit(to.name);
+  };
+
+  const goTo = (where: 'office' | 'homes') => {
+    setPlace(where);
+    placeRef.current = where;
+    sceneRef.current?.focus(where);
+  };
 
   useEffect(() => {
     sceneRef.current?.setRanks(Object.fromEntries(Object.entries(ranks).map(([name, r]) => [name, r.level])));
-  }, [ranks, layout, dark, season]);
+  }, [ranks, layout, season]);
 
   useEffect(() => {
     sceneRef.current?.refit();
@@ -172,6 +226,9 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
   const person = building.people.find((p) => p.name === selected) ?? null;
   const personView = person ? views[person.name] ?? IDLE_VIEW : IDLE_VIEW;
   const personLamp = lampOf(personView);
+  const actor = person ? sims[person.floor]?.actors.find((a) => a.spot.name === person.name) : undefined;
+  const whereabouts = !actor ? '' : actor.dest === 'home' ? (actor.place === 'home' ? AT_HOME[actor.homeSpot] : 'Đang trên đường về nhà.') : actor.walking && actor.place === 'home' ? 'Đang từ nhà tới công ty.' : '';
+  const house = person ? village.byName.get(person.name) : undefined;
   const personTasks = person
     ? tasks.filter((t) => t.member === person.name).sort((a, b) => b.id - a.id)
     : [];
@@ -199,25 +256,32 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
       </div>
 
       <div className="stage-tools">
-        {building.floors.length > 1 && (
-          <div className="segmented" role="group" aria-label="Tầng">
-            {building.floors.map((f, i) => {
-              const needsYou = f.people.some((p) => views[p.name]?.needsYou);
-              return (
-                <button
-                  key={f.floor}
-                  type="button"
-                  data-testid={`office-floor-${i + 1}`}
-                  className={i === floorIndex ? 'seg active' : 'seg'}
-                  aria-pressed={i === floorIndex}
-                  title={`Tầng ${i + 1}: ${f.people.length} người`}
-                  onClick={() => setFloor(i)}
-                >
-                  Tầng {i + 1}{needsYou && <span className="seg-dot" role="img" aria-label="có việc chờ bạn" />}
-                </button>
-              );
-            })}
-          </div>
+        <div className="segmented" role="group" aria-label="Đang xem">
+          {building.floors.map((f, i) => {
+            const needsYou = f.people.some((p) => views[p.name]?.needsYou);
+            const active = place === 'office' && i === floorIndex;
+            return (
+              <button
+                key={f.floor}
+                type="button"
+                data-testid={`office-floor-${i + 1}`}
+                className={active ? 'seg active' : 'seg'}
+                aria-pressed={active}
+                title={`Tầng ${i + 1}: ${f.people.length} người`}
+                onClick={() => { setFloor(i); goTo('office'); }}
+              >
+                {building.floors.length > 1 ? `Tầng ${i + 1}` : 'Văn phòng'}{needsYou && <span className="seg-dot" role="img" aria-label="có việc chờ bạn" />}
+              </button>
+            );
+          })}
+          <button type="button" data-testid="office-homes" className={place === 'homes' ? 'seg active' : 'seg'} aria-pressed={place === 'homes'} title="Khu phố có nhà của nhân viên. Bấm vào một nhà để xem bên trong" onClick={() => goTo('homes')}>
+            {compact ? 'Nhà ở' : 'Khu nhà ở'}
+          </button>
+        </div>
+        {place === 'homes' && (
+          <button type="button" className="glass-btn" data-testid="office-roofs" aria-pressed={roofsOff} title="Mở mái thì nhìn được bên trong mọi nhà. Rê chuột hoặc bấm vào một nhà cũng mở mái nhà đó." onClick={() => setRoofs(!roofsOff)}>
+            {roofsOff ? 'Đóng mái' : 'Mở mái'}
+          </button>
         )}
       </div>
 
@@ -238,7 +302,7 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
             <h3>Chú giải</h3>
             <button type="button" className="icon-btn" aria-label="Đóng chú giải" onClick={() => setLegendOpen(false)}><Icon name="x" size={16} /></button>
           </div>
-          <p className="muted">Kéo chuột để dịch chuyển, cuộn để phóng to, bấm một nhân vật để xem việc họ đang làm. Hết chỗ làm việc thì tòa nhà mở thêm tầng.</p>
+          <p className="muted">Kéo chuột để dịch chuyển, cuộn để phóng to, bấm một nhân vật để xem việc họ đang làm. Hết chỗ làm việc thì tòa nhà mở thêm tầng. Quanh công ty là khu phố có xe cộ, ngã tư, đèn giao thông và nhà của từng người, bấm vào nhà để xem bên trong: rảnh thì thỉnh thoảng về, ban đêm (nền tối) thì phần lớn về nhà, có việc là quay lại ngay.</p>
           <ul className="legend">
             {LEGEND.map((item) => (
               <li key={item.text}><span className="dot" style={{ background: item.color }} /> {item.text}</li>
@@ -263,13 +327,23 @@ export default function Office({ teams, tasks, jobs, epics, lastTool, engines = 
             {personView.detail && <span className="muted"> {personView.detail}</span>}
           </p>
           <RankLine rank={ranks[person.name]} />
+          {place === 'homes' && house && (
+            <div className="home-line">
+              <p>Trong nhà có giường, bàn máy tính, bếp, sofa và <strong>{HOBBY_LABEL[house.hobby]}</strong>{house.pet ? `, nuôi một chú ${house.pet === 'cat' ? 'mèo' : 'chó'}` : ''}.</p>
+              <div className="actions">
+                <button type="button" className="secondary small" onClick={() => nextHouse(-1)}>Nhà trước</button>
+                <button type="button" className="secondary small" onClick={() => nextHouse(1)}>Nhà sau</button>
+                <button type="button" className="secondary small" onClick={() => { setSelected(null); goTo('homes'); }}>Nhìn cả xóm</button>
+              </div>
+            </div>
+          )}
           {personView.overload && <p className="muted">Đã chạm trần tải ({personView.queued} việc chờ). Việc mới nên giao cho người khác.</p>}
           {awaitingContest && (
             <p>
               <button type="button" onClick={() => { setContestClosed(null); setContestPinned(awaitingContest.id); }}>Xem hai bản và chọn</button>
             </p>
           )}
-          {open.length === 0 && <p className="muted">Hiện không có việc nào đang mở.</p>}
+          {open.length === 0 && <p className="muted">Hiện không có việc nào đang mở.{whereabouts && ` ${whereabouts}`}</p>}
           <ul className="list-plain">
             {open.map((t) => (
               <li key={t.id}>

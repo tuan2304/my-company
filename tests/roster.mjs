@@ -12,4 +12,4 @@ export const fullTeams = () => summarizeTeams(loadTeams({ teamsDir: path.join(RE
  * Đội hình thật nhưng bỏ những người thêm sau: đủ để lấp một tầng, giữ tên quen thuộc (Cúc, Lan, Giang…).
  * Các test về cách đi bộ, đường đi, bàn ghế dùng bản này để không phụ thuộc vào việc team có bao nhiêu người.
  */
-export const compactTeams = () => fullTeams().map((t) => ({ ...t, members: t.members.filter((m) => !ADDED.has(m.name)) }));
+export const compactTeams = () => fullTeams().filter((t) => !t.studio).map((t) => ({ ...t, members: t.members.filter((m) => !ADDED.has(m.name)) }));

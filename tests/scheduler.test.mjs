@@ -243,7 +243,7 @@ test('API: liệt kê mẫu, điền thử, chạy mẫu thành việc lớn và
     const list = await ctx.call('GET', '/api/templates');
     assert.equal(list.status, 200);
     assert.deepEqual(list.data.errors, []);
-    assert.equal(list.data.templates.length, 4);
+    assert.equal(list.data.templates.length, 9);
     assert.ok(!('prompt' in list.data.templates[0]), 'danh sách không kèm nội dung mẫu');
 
     const render = await ctx.call('POST', '/api/templates/sua-loi/render', { values: { mo_ta: 'Lỗi X' } });

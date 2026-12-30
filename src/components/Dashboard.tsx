@@ -34,6 +34,8 @@ import MenuBar, { type Menu } from './MenuBar';
 import Window, { SIDE_FULL, SIDE_MINI, useCompact, type WindowSize } from './Window';
 import Sidebar, { type SideItem } from './Sidebar';
 import { Icon, type IconName } from './ui';
+import { isLibrary } from '@/lib/files-work';
+import { celebrate, startMotion } from '@/lib/motion';
 
 // Văn phòng vẽ bằng canvas nên chỉ chạy ở trình duyệt.
 const Office = dynamic(() => import('./Office'), {
@@ -375,6 +377,19 @@ export default function Dashboard() {
     }
   }, [openWindow, switchTo]);
 
+  /** Kho tài liệu: chỗ riêng cho bài viết, slide, số liệu, hình ảnh. Chưa có thì tạo, rồi chuyển sang đó. */
+  const openLibrary = async () => {
+    try {
+      const { project } = await api<{ project: ProjectEntry }>('/api/projects/library', { method: 'POST' });
+      await loadProjects();
+      if (!project.current) await openProject(project);
+    } catch (err) {
+      setProjectError(errorText(err));
+      openWindow('projects');
+    }
+  };
+  const inLibrary = (projects ?? []).some((p) => p.current && isLibrary(p.root));
+
   // Chưa có dự án dùng được: mở sẵn cửa sổ Dự án để chọn thư mục.
   const noProject = Boolean(app?.project.problem);
   useEffect(() => {
@@ -391,6 +406,16 @@ export default function Dashboard() {
     window.addEventListener('focus', check);
     return () => { clearTimeout(first); clearInterval(timer); window.removeEventListener('focus', check); };
   }, []);
+
+  // Huy hiệu Mức dùng: hỏi số thật của Claude mỗi 5 phút khi app đang hiện (không tốn hạn mức). Số mới về qua luồng cập nhật chung.
+  const usesClaude = Boolean(company?.engines?.some((e) => e.id === 'claude'));
+  useEffect(() => {
+    if (!usesClaude) return undefined;
+    const ask = () => { if (!document.hidden) void api('/api/engines/claude/usage').catch(() => {}); };
+    const first = setTimeout(ask, 3000);
+    const timer = setInterval(ask, 5 * 60_000);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, [usesClaude]);
 
   // Người mới (chưa có việc nào, máy này chưa từng xem): mở Hướng dẫn một lần, nằm trên cửa sổ Dự án.
   const fresh = app !== null && epics.length === 0 && tasks.length === 0;
@@ -612,6 +637,18 @@ export default function Dashboard() {
       }
     }
   }, [app, requestKeys, requests, sound, notifyMode]);
+
+  // Cửa sổ, thông báo, thanh chọn... chuyển động mềm ở mọi màn hình.
+  useEffect(() => startMotion(document.body), []);
+  // Yêu cầu hoặc việc lớn vừa xong thì bắn pháo giấy (không bắn cho thứ đã xong sẵn lúc mở trang).
+  const finished = useMemo(() => [...epics.filter((e) => e.status === 'done').map((e) => `e${e.id}`), ...jobs.filter((j) => j.status === 'done' && j.epic_id === null).map((j) => `j${j.id}`)], [epics, jobs]);
+  const seenDone = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!app) return;
+    const seen = seenDone.current;
+    seenDone.current = new Set(finished);
+    if (seen && finished.some((k) => !seen.has(k))) celebrate();
+  }, [app, finished]);
 
   const usedIdea = () => {
     if (idea.id !== null) void act(`/api/ideas/${idea.id}/drop`);
@@ -901,7 +938,7 @@ export default function Dashboard() {
         <footer className="dock">
           <nav className="dock-apps" aria-label="Chức năng">
             {DOCK.map((item) => (
-              <button key={item.id} type="button" className={`app-btn app-${item.id} ${isOpen(item.id) ? 'open' : ''}`} aria-pressed={activeId === item.id} onClick={() => openPanel(item.id)}>
+              <button key={item.id} type="button" data-for={item.id} className={`app-btn app-${item.id} ${isOpen(item.id) ? 'open' : ''}`} aria-pressed={activeId === item.id} onClick={() => openPanel(item.id)}>
                 <span className="app-icon"><Icon name={item.icon} size={24} /></span>
                 <span className="app-label">{item.label}</span>
                 {item.id === 'work' && requests.length > 0 && <span className="app-badge" aria-label={`${requests.length} việc cần bạn quyết`}>{requests.length}</span>}
@@ -929,7 +966,7 @@ export default function Dashboard() {
 
       {isOpen('projects') && (
         <Window {...windowProps('projects')} flush>
-          <ProjectsPanel projects={projects} canAdd={canAdd} picking={picking} onPicking={setPicking} error={projectError} onReload={() => void loadProjects()} onOpen={(p) => void openProject(p)} onSwitch={(id) => void switchTo(id, projects?.find((p) => p.id === id)?.name ?? 'Danh sách dự án')} />
+          <ProjectsPanel projects={projects} canAdd={canAdd} picking={picking} onPicking={setPicking} error={projectError} onReload={() => void loadProjects()} onLibrary={inLibrary || (projects ?? []).some((p) => isLibrary(p.root)) ? null : () => void openLibrary()} onOpen={(p) => void openProject(p)} onSwitch={(id) => void switchTo(id, projects?.find((p) => p.id === id)?.name ?? 'Danh sách dự án')} />
         </Window>
       )}
 
@@ -946,7 +983,7 @@ export default function Dashboard() {
             <span>{noProject ? 'Chưa có dự án để giao việc' : <>Làm trên dự án <strong>{app?.project.name}</strong></>}</span>
             <button type="button" className="linklike" onClick={() => { setPicking(noProject); openPanel('projects'); }}>{noProject ? 'Thêm thư mục' : 'Đổi dự án'}</button>
           </p>
-          <EpicForm key={idea.n} startAsk={idea.ask} disabled={blocked} now={now} onSaved={() => { setIdea((i) => ({ id: null, n: i.n + 1 })); closeWindow('add'); openWindow('ideas'); }} onCreated={(epic) => { usedIdea(); setEpics((prev) => upsertById(prev, epic)); closeWindow('add'); openWindow('work'); void selectEpic(epic.id); }} onQuick={(task) => { usedIdea(); setTasks((prev) => upsertById(prev, task)); closeWindow('add'); openWindow('work'); void selectTask(task.id); }} />
+          <EpicForm key={idea.n} onLibrary={canAdd && !inLibrary ? () => void openLibrary() : null} startAsk={idea.ask} disabled={blocked} now={now} onSaved={() => { setIdea((i) => ({ id: null, n: i.n + 1 })); closeWindow('add'); openWindow('ideas'); }} onCreated={(epic) => { usedIdea(); setEpics((prev) => upsertById(prev, epic)); closeWindow('add'); openWindow('work'); void selectEpic(epic.id); }} onQuick={(task) => { usedIdea(); setTasks((prev) => upsertById(prev, task)); closeWindow('add'); openWindow('work'); void selectTask(task.id); }} />
         </Window>
       )}
 

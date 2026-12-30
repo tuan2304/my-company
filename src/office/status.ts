@@ -13,7 +13,7 @@ export type PersonStatus = 'working' | 'waiting' | 'queued' | 'idle';
 export type Activity = 'idle' | 'typing' | 'reading' | 'command' | 'planning' | 'reviewing' | 'waiting';
 
 /** Chỗ nhân vật đang ở hoặc cần tới. */
-export type Place = 'desk' | 'library' | 'server' | 'whiteboard' | 'lounge' | 'pantry' | 'meeting' | 'wc' | 'window';
+export type Place = 'desk' | 'library' | 'server' | 'whiteboard' | 'lounge' | 'pantry' | 'meeting' | 'wc' | 'window' | 'home';
 
 /** Đèn trên bàn, xếp theo mức ưu tiên: cần bạn > quá tải > đang làm > chờ duyệt > có việc chờ > vừa lỗi > rảnh. */
 export type Lamp = 'needs_you' | 'overload' | 'working' | 'waiting' | 'queued' | 'failed' | 'idle';

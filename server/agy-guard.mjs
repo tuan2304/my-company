@@ -68,6 +68,8 @@ export function decideAgy({ toolName, args, config }) {
     const ours = config.mcp && (name.startsWith(`mcp_${MCP_SERVER}_`) || (name === 'call_mcp_tool' && args?.ServerName === MCP_SERVER));
     return ours ? { allowed: true } : { allowed: false, reason: 'Chỉ được dùng công cụ của công ty, không dùng máy chủ MCP khác.' };
   }
+  // Vai trò được phép tìm hiểu trên mạng (teams/*/<vai trò>.md khai web: true): chỉ tìm và đọc trang, không điều khiển trình duyệt.
+  if (config.web && /^(search_web|read_url_content)$/.test(name)) return { allowed: true };
   if (DENIED_TOOLS.test(name)) return { allowed: false, reason: `Công cụ ${name} không được dùng trong công ty (ra ngoài máy hoặc tạo tiến trình khác).` };
 
   const readonly = config.mode === 'readonly';

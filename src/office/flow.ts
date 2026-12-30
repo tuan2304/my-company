@@ -114,7 +114,7 @@ export const DESK_HALF_D = 0.55;
  * Chỗ ngồi thì là chỗ của chính người đó.
  */
 export function standSpot(layout: OfficeLayout, person: PersonSpot, place: Place, slot: number): Stand {
-  if (place === 'desk') return { x: person.x, z: person.z, face: person.facing };
+  if (place === 'desk' || place === 'home') return { x: person.x, z: person.z, face: person.facing };
   const list = layout.stands[place];
   if (!list || list.length === 0) return { x: person.x, z: person.z, face: person.facing };
   return list[slot % list.length];

@@ -1,8 +1,10 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { UserError } from '../errors.mjs';
 import { sanitizedEnv } from '../guard.mjs';
 import { SCRATCH_DIR } from '../path-guard.mjs';
 
@@ -65,7 +67,7 @@ function windowsSandbox(env = process.env) {
   }
 }
 
-export function buildCodexArgs({ model, effort, readonly, checks = false, resume, session, network = false, mcp = null, platform = process.platform }) {
+export function buildCodexArgs({ model, effort, readonly, checks = false, resume, session, network = false, mcp = null, web = false, platform = process.platform }) {
   const guard = `node "${path.join(SERVER_DIR, 'codex-guard.mjs')}"`;
   const hook = { type: 'command', command: guard, timeout: 60 };
   const conf = {
@@ -84,7 +86,7 @@ export function buildCodexArgs({ model, effort, readonly, checks = false, resume
   };
   return [
     'exec', '--json', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--dangerously-bypass-hook-trust',
-    '--web-search', 'disabled', '--sandbox', readonly && !checks ? 'read-only' : 'workspace-write',
+    '--web-search', web && !readonly ? 'live' : 'disabled', '--sandbox', readonly && !checks ? 'read-only' : 'workspace-write',
     ...Object.entries(conf).flatMap(([k, v]) => ['-c', `${k}=${toml(v)}`]),
     ...(model ? ['--model', model] : []),
     ...(effort ? ['--effort', effort] : []),
@@ -222,7 +224,7 @@ function placeSkills(cwd, skillsDir) {
   return names;
 }
 
-export function prepareCodexRun({ cwd, runDir, readonly, commands = [], checks = [], systemText = '', skillsDir = null, prompt = '', resume = false, mcp = null, task }) {
+export function prepareCodexRun({ cwd, runDir, readonly, commands = [], checks = [], systemText = '', skillsDir = null, prompt = '', resume = false, mcp = null, web = false, task }) {
   const mark = path.join(runDir, 'codex-guard.mark');
   fs.rmSync(mark, { force: true });
   const model = resolveModel(task.model, codexEngine.models, codexEngine.unavailable);
@@ -238,7 +240,7 @@ export function prepareCodexRun({ cwd, runDir, readonly, commands = [], checks =
   ].join('\n');
   return {
     cwd,
-    args: buildCodexArgs({ model, effort: task.effort, readonly, resume, session: task.session_id, network: runnable.length > 0, checks: checks.length > 0, mcp }),
+    args: buildCodexArgs({ model, effort: task.effort, readonly, resume, session: task.session_id, network: runnable.length > 0, checks: checks.length > 0, mcp, web }),
     // Phiên làm tiếp đã có sẵn chỉ dẫn trong lịch sử.
     prompt: resume ? prompt : `# Vai trò và quy tắc của bạn\n\n${systemText.trim()}\n\n${rules}\n\n---\n\n${prompt}`,
     env: { COMPANY_GUARD_MARK: mark, COMPANY_GUARD_CHECKS: JSON.stringify(readonly ? checks : []), ...(mcp ? { COMPANY_API_URL: mcp.url, COMPANY_RUN_TOKEN: mcp.token } : {}) },
@@ -267,6 +269,48 @@ const ask = (bin, args, env) => new Promise((resolve, reject) => {
 });
 
 const INSTALL = 'Cài Codex CLI (npm install -g @openai/codex), chạy "codex" một lần rồi đăng nhập bằng tài khoản ChatGPT.';
+
+const SPAN = { 300: 'five_hour', 10080: 'seven_day' };
+const spanName = (mins) => SPAN[mins] ?? (mins % 1440 === 0 ? `Khung ${mins / 1440} ngày` : mins >= 60 ? `Khung ${Math.round(mins / 60)} giờ` : `Khung ${mins} phút`);
+
+/** Câu trả lời của account/rateLimits/read: mỗi giới hạn có hai khung { usedPercent, windowDurationMins, resetsAt (giây) }. Khung nào có là tùy gói. */
+export function parseCodexLimits(result) {
+  const many = Object.values(result?.rateLimitsByLimitId ?? {}).filter(Boolean);
+  const limits = many.length ? many : [result?.rateLimits].filter(Boolean);
+  return limits.map((l) => ({
+    name: limits.length > 1 && l.limitId !== 'codex' ? l.limitName ?? l.limitId ?? '' : '',
+    windows: [l.primary, l.secondary].filter((w) => typeof w?.usedPercent === 'number').map((w) => ({
+      name: w.windowDurationMins ? spanName(w.windowDurationMins) : 'Hạn mức', utilization: Math.min(1, Math.max(0, w.usedPercent / 100)), left: null, resetsAt: w.resetsAt ? w.resetsAt * 1000 : null,
+    })),
+  })).filter((l) => l.windows.length > 0);
+}
+
+/** Hỏi một câu qua `codex app-server` (JSON từng dòng), không mở phiên làm việc nào nên không tốn hạn mức. */
+function askServer(bin, args, env, method, timeout = 25_000) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    // Đóng ống vào thì codex tự thoát (kể cả khi chạy qua một lớp node bọc ngoài); chậm quá mới tắt hẳn.
+    const done = (fn, value) => { clearTimeout(timer); child.stdin.end(); setTimeout(() => child.kill(), 3000).unref(); fn(value); };
+    const timer = setTimeout(() => done(reject, new Error('quá giờ')), timeout);
+    const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`);
+    child.on('error', (err) => done(reject, err));
+    child.on('exit', () => done(reject, new Error('codex thoát sớm')));
+    child.stdin.on('error', () => {});
+    readline.createInterface({ input: child.stdout }).on('line', (line) => {
+      let msg;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (msg.id === 1) {
+        send({ method: 'initialized' });
+        send({ id: 2, method });
+      } else if (msg.id === 2) done(msg.error ? reject : resolve, msg.error ? new Error(String(msg.error.message)) : msg.result);
+    });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'my-company', title: 'My Company', version: '1.0' } } });
+  });
+}
 
 export const codexEngine = {
   id: 'codex',
@@ -346,6 +390,16 @@ export const codexEngine = {
     codexEngine.models = out.models;
     codexEngine.unavailable.clear();
     return out;
+  },
+
+  /** Hạn mức thật của tài khoản ChatGPT lúc này, tính cả phần chủ tự dùng Codex. */
+  async usage(cfg) {
+    const { bin, prefix } = codexEngine.command(cfg);
+    try {
+      return parseCodexLimits(await askServer(bin, [...prefix, 'app-server'], codexEngine.env(), 'account/rateLimits/read'));
+    } catch (err) {
+      throw new UserError(/authentication/i.test(err.message) ? 'Codex chưa đăng nhập. Mở cửa sổ lệnh, chạy "codex login".' : 'Chưa đọc được hạn mức của Codex. Kiểm tra mạng, hoặc chạy "codex update".');
+    }
   },
 
   async doctor(cfg, { result }) {

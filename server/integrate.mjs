@@ -180,7 +180,7 @@ export async function inspectPush({ store, projectRoot, kind, id }) {
   const current = await git(projectRoot, ['symbolic-ref', '--short', '-q', 'HEAD'], { allowFail: true });
   const withTarget = { ...base, target, current };
   if (!(await git(projectRoot, ['remote', 'get-url', PUSH_REMOTE], { allowFail: true }))) {
-    return { ...withTarget, state: 'blocked', reason: `Dự án chưa có remote "${PUSH_REMOTE}" (chưa nối với GitHub) nên không push được.` };
+    return { ...withTarget, state: 'blocked', noRemote: true, reason: `Dự án chưa có remote "${PUSH_REMOTE}" (chưa nối với GitHub) nên không push được.` };
   }
 
   const tracking = `refs/remotes/${PUSH_REMOTE}/${target}`;

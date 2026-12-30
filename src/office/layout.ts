@@ -32,7 +32,7 @@ export const SEAT_DX = 1.2; // chỗ ngồi lệch tâm cụm sang trái/phải
 export const SEAT_DZ = 1.7; // chỗ ngồi lệch tâm cụm lên bắc/xuống nam (hai hàng bàn sát nhau ở giữa)
 export const SEATS_PER_POD = 4;
 export const MAX_PODS_PER_GROUP = 3; // một nhóm tối đa ba cụm liền nhau (mười hai người); đông hơn thì tách nhóm
-export const TEAM_COLORS = [0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xef4444, 0x06b6d4] as const;
+export const TEAM_COLORS = [0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xef4444, 0x06b6d4, 0xec4899, 0x84cc16, 0x6366f1, 0xb45309, 0x14b8a6, 0x64748b] as const;
 
 export const X0 = -20;
 export const X1 = 20;
@@ -207,7 +207,7 @@ export interface OfficeLayout {
   /** Cửa vào tòa nhà (chỉ tầng 1). */
   entrance: { x: number; z: number } | null;
   /** Chỗ đứng ở từng nơi (người thứ `slot` đứng ở phần tử thứ `slot`). */
-  stands: Record<Exclude<Place, 'desk'>, Stand[]>;
+  stands: Record<Exclude<Place, 'desk' | 'home'>, Stand[]>;
   people: PersonSpot[];
 }
 
@@ -309,19 +309,20 @@ function planGroups(workTeams: TeamSummary[]): Placement[][] {
     }
   });
   const floors: Placement[][] = [[]];
-  let used = [0, 0];
+  const used = [[0, 0]];
+  // Chỗ trống nào vừa thì vào, kể cả ở tầng dưới, để team nhỏ lấp hết ô trống trước khi mở tầng mới.
   for (const group of groups) {
-    for (;;) {
-      const f = floors.length - 1;
-      const cols = podsPerRow(f);
-      const row = used.findIndex((u) => u + group.pods <= cols);
+    for (let f = 0; ; f += 1) {
+      if (f === floors.length) {
+        floors.push([]);
+        used.push([0, 0]);
+      }
+      const row = used[f].findIndex((u) => u + group.pods <= podsPerRow(f));
       if (row >= 0) {
-        floors[f].push({ group, row, col: used[row] });
-        used[row] += group.pods;
+        floors[f].push({ group, row, col: used[f][row] });
+        used[f][row] += group.pods;
         break;
       }
-      floors.push([]);
-      used = [0, 0];
     }
   }
   return floors;

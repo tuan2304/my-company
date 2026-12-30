@@ -7,6 +7,12 @@ import { bubbleOf, formatCountdown, IDLE_VIEW, lampOf, type Lamp } from './statu
 import * as S from './sprites';
 import { dressDoor, dressTree, falling, GRASS, twinkle } from './festive';
 import { clearCharacterCache, drawPerson, headTop, type Arms } from './characters';
+import { birds, butterfly, cat, clouds, ducks, indoors, screenLines } from './ambient';
+import { makeTraffic, moveTraffic } from './cars';
+import { makeGarage, stepGarage } from './garage';
+import { doorOf, layoutVillage } from './homes';
+import { BEAM, clearVehicles, drawAmenities, drawBuildings, drawGarage, drawLamp, drawSignals, drawStreets, drawZebras, eachVehicle, lampsOf, signalLamps, signalsOf } from './streets';
+import { clearRoofs, drawRoofs, drawVillage, houseAt, liveInteriors, tuckIn, type HomeLife } from './village';
 import { CHAIR_COLORS, chairTop, deskTop, disc, drawDecor, drawFurniture, ellipse, rect, type G } from './topdown';
 
 /**
@@ -97,19 +103,21 @@ interface Label {
 /** Dựng văn phòng 2D pixel art của một tầng trong `host`. Bộ mô phỏng do bên gọi giữ, nên đổi tầng hay đổi sáng/tối thì mọi người vẫn đứng đúng chỗ. */
 export function createPixelScene(host: HTMLElement, layout: OfficeLayout, options: SceneOptions, sim: OfficeSim): OfficeScene {
   const motion = !options.reducedMotion;
-  const night = options.dark;
+  let night = options.dark;
   const { walls } = layout;
   const season = options.season ?? null;
+  const village = options.village ?? layoutVillage([], layout.walls);
+  const { city } = village;
+  const others = (options.others ?? []).filter((s) => s !== sim);
 
-  // ---------- Khung thế giới: tòa nhà, vỉa hè và con đường phía trước ----------
-  // Khung có tòa nhà. Ngoài khung là các ô cảnh lặp vô tận (outside), nên thu nhỏ hay kéo đi đâu cũng kín.
-  const minX = walls.minX - 16;
-  const minZ = walls.minZ - 12;
-  const maxX = walls.maxX + 16;
-  const maxZ = walls.maxZ + 18;
-  // Bội của 32 px để nền cỏ và vạch đường nối liền với các ô cảnh lặp lại bên ngoài.
-  const baseW = Math.ceil(((maxX - minX) * U) / 32) * 32;
-  const baseH = Math.ceil(((maxZ - minZ) * U) / 32) * 32;
+  // ---------- Khung thế giới: khu phố có công ty ở giữa ----------
+  // Khu phố lặp lại được theo hai chiều. Ngoài khung là các ô cảnh cùng mạng đường (outside), nên thu nhỏ hay kéo đi đâu cũng là thành phố.
+  const minX = city.box.x0;
+  const minZ = city.box.z0;
+  /** Chỗ trống để trồng cây, trồng hoa: không có nhà, lối đi hay ao. */
+  const free = (x: number, z: number, pad: number) => !village.taken(x, z, pad);
+  const baseW = (city.box.x1 - minX) * U;
+  const baseH = (city.box.z1 - minZ) * U;
   const bx = (x: number) => (x - minX) * U;
   const by = (z: number) => (z - minZ) * U;
 
@@ -122,8 +130,8 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   const dctx = display.getContext('2d');
   if (!dctx) throw new Error('Không tạo được canvas 2D');
   const { c: base, g: bg } = newCanvas(baseW, baseH);
-  const { c: world, g: wg } = newCanvas(baseW, baseH);
   const zoomed = newCanvas(1, 1);
+  const seatDir = (facing: number): 1 | -1 => (Math.cos(facing) > 0 ? 1 : -1);
 
   // =============================== Lớp tĩnh ===============================
   const fill = (g: G, tile: HTMLCanvasElement, x: number, y: number, w: number, h: number) => {
@@ -140,240 +148,224 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     g.fillRect(Math.round(x), Math.round(y), 1, Math.round(h));
     g.fillRect(Math.round(x + w - 1), Math.round(y), 1, Math.round(h));
   };
-  const SW = 1.6; // vỉa hè
-  const roadZ0 = walls.maxZ + SW + 0.6;
-  const ROAD_H = 4.4;
-  const lawn = (season && GRASS[season]?.[night ? 1 : 0]) ?? (night ? '#2f6a4a' : '#7cc47f');
-  let pen: G = wg; // canvas đang vẽ: khung có tòa nhà, rồi tới các ô cảnh bên ngoài
-  const grass = () => fill(pen, S.floorTile('grass', lawn), 0, 0, baseW, baseH);
-  const road = () => {
-    fill(pen, S.floorTile('asphalt', '#5d586d'), 0, by(roadZ0), baseW, ROAD_H * U);
-    rect(pen, '#2a2540', 0, by(roadZ0) - 1, baseW, 1);
-    rect(pen, '#2a2540', 0, by(roadZ0) + ROAD_H * U, baseW, 1);
-    for (let x = 9; x < baseW; x += 32) rect(pen, '#f2eeee', x, by(roadZ0) + (ROAD_H * U) / 2 - 1, 14, 2);
-    fill(pen, S.floorTile('stone', '#d8d2dc'), 0, by(roadZ0) + ROAD_H * U + 1, baseW, 1.8 * U);
-  };
-  const inFrame = (x: number, y: number) => x > 15 && y > 15 && x < baseW - 15 && y < baseH - 15; // không để cây bị cắt ở mép
-  // cỏ, vỉa hè, đường
-  grass();
-  fill(wg, S.floorTile('stone', '#d8d2dc'), bx(walls.minX - SW), by(walls.minZ - SW), (walls.maxX - walls.minX + SW * 2) * U, (walls.maxZ - walls.minZ + SW * 2) * U);
-  road();
-  for (let i = 0; i < 7; i += 1) rect(wg, '#f2eeee', bx(walls.minX + 2) + i * 5, by(roadZ0) + 3, 3, ROAD_H * U - 6); // vạch qua đường
-  // xe nhìn từ trên
-  const car = (x: number, y: number, w: number, color: string) => {
-    rect(pen, 'rgba(30,20,50,0.3)', x + 2, y + 2, w, 13);
-    rect(pen, '#2a2540', x, y, w, 13);
-    rect(pen, color, x + 1, y + 1, w - 2, 11);
-    rect(pen, S.lighten(color, 0.2), x + 1, y + 1, w - 2, 2);
-    rect(pen, '#9fd4ee', x + Math.round(w * 0.55), y + 2, Math.round(w * 0.2), 9);
-    rect(pen, '#9fd4ee', x + 4, y + 3, 4, 7);
-    rect(pen, '#fff1b0', x + w - 3, y + 2, 2, 2);
-    rect(pen, '#fff1b0', x + w - 3, y + 9, 2, 2);
-  };
-  car(bx(walls.minX + 6), by(roadZ0) + 5, 30, '#6cc4c4');
-  car(bx(walls.minX + 26), by(roadZ0) + 36, 30, '#e86f8f');
-  car(bx(walls.maxX - 8), by(roadZ0) + 5, 30, '#f0a44b');
-  // cây nhìn từ trên (tán tròn nhiều lớp)
-  const tree = (x: number, y: number, r: number, seed: number) => {
-    const greens = ['#3f9a5a', '#4aa968', '#5cc07a', '#7ad493'];
-    ellipse(pen, 'rgba(30,20,50,0.25)', x + 3, y + 3, r + 1, r);
-    disc(pen, '#2f7a47', x, y, r + 1);
-    [[0, 0, r], [-r * 0.45, -r * 0.3, r * 0.65], [r * 0.4, r * 0.25, r * 0.6]].forEach(([dx, dy, rr], i) => disc(pen, greens[(seed + i) % greens.length], x + dx, y + dy, rr));
-    disc(pen, '#a6e6b8', x - r * 0.3, y - r * 0.35, Math.max(r * 0.25, 1));
-    dressTree(pen, season, x, y, r, seed);
-  };
-  let seed = 0;
-  for (let x = walls.minX - 1; x <= walls.maxX + 1; x += 4.6) tree(bx(x), by(walls.minZ - 2.6), 9 + (seed % 3), seed++);
-  for (let z = walls.minZ; z <= walls.maxZ; z += 4.2) {
-    tree(bx(walls.minX - 2.6), by(z), 9 + (seed % 3), seed++);
-    tree(bx(walls.maxX + 2.6), by(z), 9 + (seed % 3), seed++);
-  }
-  const roadTrees = () => {
-    for (let x = 48; x < baseW - 15; x += 144) tree(x, by(roadZ0) + ROAD_H * U + 18, 8, seed++);
-  };
-  roadTrees();
-  // vườn ngoài: cây, bụi hoa và ao nhỏ rải theo công thức cố định (mỗi lần mở đều giống nhau)
-  const pond = (x: number, y: number) => {
-    ellipse(pen, '#b7a98c', x, y, 38, 22);
-    ellipse(pen, '#4fa9d8', x, y, 35, 19);
-    ellipse(pen, '#7cc6ea', x - 4, y - 4, 24, 10);
-    for (const [dx, dy] of [[-14, 6], [12, -8], [18, 5]]) {
-      ellipse(pen, '#3f9a5a', x + dx, y + dy, 5, 3);
-      rect(pen, '#ff9fc0', x + dx, y + dy - 1, 2, 2);
-    }
-  };
-  const flowers = (x: number, y: number, i: number) => {
-    const petal = ['#ff9fc0', '#ffd84a', '#ffffff', '#c4a5ff'][i % 4];
-    for (const [dx, dy] of [[0, 0], [5, 3], [-4, 4], [2, 7]]) {
-      rect(pen, '#3f9a5a', x + dx, y + dy + 2, 1, 2);
-      rect(pen, petal, x + dx - 1, y + dy, 3, 2);
-    }
-  };
-  pond(bx(walls.minX - 9), by(walls.minZ + 15));
-  for (let i = 0; i < 46; i += 1) {
-    const gx = minX + ((i * 7.31) % (maxX - minX));
-    const gz = minZ + ((i * 4.73) % (maxZ - minZ));
-    const nearHouse = gx > walls.minX - 4.4 && gx < walls.maxX + 4.4 && gz > walls.minZ - 4.4;
-    const onRoad = gz > walls.maxZ - 1 && gz < roadZ0 + ROAD_H + 3.4;
-    const inPond = Math.hypot((gx - walls.minX + 9) / 3.6, (gz - walls.minZ - 15) / 2.6) < 1;
-    if (nearHouse || onRoad || inPond || !inFrame(bx(gx), by(gz))) continue;
-    if (i % 3 === 0) flowers(bx(gx), by(gz), i);
-    else tree(bx(gx), by(gz), 8 + (i % 4), i);
-  }
-  /**
-   * Cảnh bên ngoài khung, xếp cạnh nhau tới hết màn hình: hàng ngang với tòa nhà có đường chạy tiếp, các hàng khác là công viên.
-   * Mỗi loại hai kiểu xen kẽ cho đỡ lặp. Vẽ một lần lúc mở.
-   */
-  const outside = [0, 1, 2, 3].map((kind) => {
-    const cell = newCanvas(baseW, baseH);
-    const street = kind < 2;
-    pen = cell.g;
-    grass();
-    if (street) {
-      road();
-      car((kind ? 0.62 : 0.2) * baseW, by(roadZ0) + (kind ? 36 : 5), 30, kind ? '#8c7ae6' : '#f0a44b');
-      roadTrees();
-    }
-    const pondX = (kind % 2 ? 0.7 : 0.3) * baseW;
-    const pondY = (kind % 2 ? 0.3 : 0.45) * baseH;
-    if (kind !== 1) pond(pondX, pondY);
-    for (let i = 0; i < 64; i += 1) {
-      const x = ((i + 1) * 97.3 + kind * 41) % baseW;
-      const y = ((i + 1) * 61.7 + kind * 23) % baseH;
-      const onRoad = street && y > by(roadZ0) - 14 && y < by(roadZ0) + ROAD_H * U + 44;
-      if (onRoad || !inFrame(x, y) || Math.hypot((x - pondX) / 58, (y - pondY) / 40) < 1) continue;
-      if (i % 3 === 0) flowers(x, y, i);
-      else tree(x, y, 8 + (i % 4), i);
-    }
-    if (night) {
-      pen.globalCompositeOperation = 'multiply';
-      pen.fillStyle = NIGHT_TINT;
-      pen.fillRect(0, 0, baseW, baseH);
-    }
-    return cell.c;
-  });
-  pen = wg;
-  // nền tòa nhà
-  rect(wg, '#b9b2c0', bx(walls.minX) - 4, by(walls.minZ) - 4, (walls.maxX - walls.minX) * U + 8, (walls.maxZ - walls.minZ) * U + 8);
-  fill(wg, S.floorTile('carpet', '#c9c2dc'), bx(walls.minX), by(walls.minZ), (walls.maxX - walls.minX) * U, (walls.maxZ - walls.minZ) * U);
-
-  // sàn từng phòng, thảm, khu của team
-  const floorKind = (style: string): S.FloorKind => (style === 'dark' ? 'carpet' : (style as S.FloorKind));
-  for (const tile of layout.tiles) {
-    if (tile.kind !== 'room') continue;
-    fill(wg, S.floorTile(floorKind(tile.floor), hexOf(tile.color)), bx(tile.x - tile.w / 2), by(tile.z - tile.d / 2), tile.w * U, tile.d * U);
-  }
-  const softCorners = (g: G, x: number, y: number, w: number, h: number, under: string) => {
-    for (const [cx, cy] of [[x, y], [x + w - 1, y], [x, y + h - 1], [x + w - 1, y + h - 1]]) rect(g, under, cx, cy, 1, 1);
-  };
-  for (const tile of layout.tiles) {
-    if (tile.kind === 'room') continue;
-    const x = Math.round(bx(tile.x - tile.w / 2));
-    const y = Math.round(by(tile.z - tile.d / 2));
-    const w = Math.round(tile.w * U);
-    const h = Math.round(tile.d * U);
-    if (tile.kind === 'zone') {
-      const color = hexOf(TEAM_COLORS[tile.colorIndex % TEAM_COLORS.length]);
-      fill(wg, S.floorTile('carpet', S.mix(color, '#ffffff', 0.55)), x, y, w, h);
-      trim(wg, S.mix(color, '#2a2540', 0.15), x, y, w, h);
-      trim(wg, S.mix(color, '#ffffff', 0.3), x + 2, y + 2, w - 4, h - 4);
-      softCorners(wg, x, y, w, h, '#e8d9c3');
-    } else {
-      fill(wg, S.floorTile(floorKind(tile.floor), hexOf(tile.color)), x, y, w, h);
-      trim(wg, S.darken(hexOf(tile.color), 0.25), x, y, w, h);
-      softCorners(wg, x, y, w, h, '#e8d9c3');
-    }
-  }
-
-  // bàn và ghế của từng người, bàn trống, đồ đạc
-  const seatDir = (facing: number): 1 | -1 => (Math.cos(facing) > 0 ? 1 : -1);
-  for (const p of layout.people) {
-    deskTop(wg, bx(p.deskX), by(p.deskZ), seatDir(p.facing), p.colorIndex, true);
-    chairTop(wg, bx(p.x), by(p.z), 0, seatDir(p.facing), CHAIR_COLORS[p.colorIndex % CHAIR_COLORS.length]);
-  }
-  for (const o of layout.furniture) {
-    if (o.kind === 'desk') {
-      const owner = o.id.startsWith('desk-owner');
-      const dir = seatDir(o.facing);
-      deskTop(wg, bx(o.x), by(o.z), dir, owner ? 5 : 3, owner);
-      chairTop(wg, bx(o.x), by(o.z - 1.15 * Math.cos(o.facing)), 0, dir, owner ? '#f2c14e' : '#9aa5b8');
-    } else drawFurniture(wg, o, bx(o.x), by(o.z));
-  }
-
-  // ---------- Tường: ngoài dày và tối (có ô cửa sổ), trong mảnh, kính nhạt ----------
-  const wallColor = '#26232f';
-  for (const w of layout.wallSegs) {
-    const horizontal = w.z0 === w.z1;
-    const t = w.kind === 'outer' ? OUTER_PX : INNER_PX;
-    const x0 = bx(Math.min(w.x0, w.x1));
-    const x1 = bx(Math.max(w.x0, w.x1));
-    const z0 = by(Math.min(w.z0, w.z1));
-    const z1 = by(Math.max(w.z0, w.z1));
-    if (w.kind === 'outer') {
-      if (horizontal) rect(wg, wallColor, x0 - t / 2, z0 - t / 2, x1 - x0 + t, t);
-      else rect(wg, wallColor, x0 - t / 2, z0 - t / 2, t, z1 - z0 + t);
-      // cửa sổ: dải sáng chen vào thân tường mỗi 3,6 m
-      const len = horizontal ? x1 - x0 : z1 - z0;
-      for (let d = 18; d + 34 < len; d += 58) {
-        if (horizontal) {
-          rect(wg, '#cfe8f5', x0 + d, z0 - 1, 34, 3);
-          rect(wg, '#ffffff', x0 + d + 2, z0, 8, 1);
-        } else {
-          rect(wg, '#cfe8f5', x0 - 1, z0 + d, 3, 34);
-          rect(wg, '#ffffff', x0, z0 + d + 2, 1, 8);
+  const spots = { bx, by };
+  const stage = { layout, bx, by };
+  const lamps = lampsOf(city);
+  const signals = signalsOf(city);
+  const glow = (() => {
+    const { c, g } = newCanvas(48, 48);
+    const gr = g.createRadialGradient(24, 24, 0, 24, 24, 24);
+    gr.addColorStop(0, 'rgba(255,240,190,0.9)');
+    gr.addColorStop(1, 'rgba(255,240,190,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 48, 48);
+    return c;
+  })();
+  /** Vẽ phần cảnh đứng yên cho ban ngày hoặc ban đêm. Mỗi loại chỉ vẽ một lần rồi giữ lại, đổi sáng tối chỉ việc đổi qua lại. */
+  const paintScenery = (night: boolean) => {
+    const { c: world, g: wg } = newCanvas(baseW, baseH);
+    const lawn = (season && GRASS[season]?.[night ? 1 : 0]) ?? (night ? '#2f6a4a' : '#7cc47f');
+    let pen: G = wg; // canvas đang vẽ: khung có tòa nhà, rồi tới các ô cảnh bên ngoài
+    drawStreets(wg, city, spots, lawn);
+    drawZebras(wg, city, spots, false);
+    // cây nhìn từ trên (tán tròn nhiều lớp)
+    const tree = (x: number, y: number, r: number, seed: number) => {
+      const greens = ['#3f9a5a', '#4aa968', '#5cc07a', '#7ad493'];
+      ellipse(pen, 'rgba(30,20,50,0.25)', x + 3, y + 3, r + 1, r);
+      disc(pen, '#2f7a47', x, y, r + 1);
+      [[0, 0, r], [-r * 0.45, -r * 0.3, r * 0.65], [r * 0.4, r * 0.25, r * 0.6]].forEach(([dx, dy, rr], i) => disc(pen, greens[(seed + i) % greens.length], x + dx, y + dy, rr));
+      disc(pen, '#a6e6b8', x - r * 0.3, y - r * 0.35, Math.max(r * 0.25, 1));
+      dressTree(pen, season, x, y, r, seed);
+    };
+    /** Cây trồng dọc các ô phố: phía sau dãy nhà và ở khoảng giữa hai nhà. Trả về bụi hoa để cho bướm bay. */
+    const petals: { x: number; y: number }[] = [];
+    const flowers = (x: number, y: number, i: number) => {
+      const petal = ['#ff9fc0', '#ffd84a', '#ffffff', '#c4a5ff'][i % 4];
+      for (const [dx, dy] of [[0, 0], [5, 3], [-4, 4], [2, 7]]) {
+        rect(pen, '#3f9a5a', x + dx, y + dy + 2, 1, 2);
+        rect(pen, petal, x + dx - 1, y + dy, 3, 2);
+      }
+    };
+    city.blocks.forEach((b, n) => {
+      if (b.kind === 'office') return;
+      for (let z = b.z0 + 2.4, row = 0; z < b.z1 - 2; z += 1.4, row += 1) {
+        for (let x = b.x0 + 2.5, i = 0; x < b.x1 - 2.2; x += 1.9, i += 1) {
+          const k = n * 7 + row * 5 + i * 3;
+          if (k % 4 === 1 && free(x, z, 0.62)) tree(bx(x), by(z), 7 + (k % 3), k);
+          else if (k % 5 === 2 && free(x, z, 0.35)) {
+            flowers(bx(x), by(z), k);
+            petals.push({ x: bx(x), y: by(z) });
+          }
         }
       }
-    } else if (w.kind === 'solid') {
-      if (horizontal) {
-        rect(wg, 'rgba(30,20,50,0.25)', x0, z0 + 2, x1 - x0, t);
-        rect(wg, '#34303f', x0 - 1, z0 - 1, x1 - x0 + 2, t);
-        rect(wg, '#56516a', x0 - 1, z0 - 1, x1 - x0 + 2, 1);
-      } else {
-        rect(wg, 'rgba(30,20,50,0.25)', x0 + 2, z0, t, z1 - z0);
-        rect(wg, '#34303f', x0 - 1, z0 - 1, t, z1 - z0 + 2);
-        rect(wg, '#56516a', x0 - 1, z0 - 1, 1, z1 - z0 + 2);
+    });
+    // Sân trước và hai bên công ty: chậu cây sát tường, chừa lối đi trên vỉa hè
+    for (let x = walls.minX + 2; x <= walls.maxX - 1; x += 4.6) tree(bx(x), by(walls.minZ - 0.7), 6, Math.round(x + 40));
+    for (let z = walls.minZ + 2; z <= walls.maxZ - 1; z += 4.4) for (const x of [walls.minX - 0.7, walls.maxX + 0.7]) tree(bx(x), by(z), 6, Math.round(z + 40));
+    const sky: { x: number; y: number }[][] = [];
+    /** Cảnh bên ngoài: cùng mạng đường với khu phố chính, trong mỗi ô là nhà cao tầng. Hai kiểu xen kẽ cho đỡ lặp. */
+    const outside = [0, 1].map((kind) => {
+      const cell = newCanvas(baseW, baseH);
+      pen = cell.g;
+      drawStreets(pen, city, spots, lawn);
+      drawZebras(pen, city, spots, true);
+      const windows = city.blocks.flatMap((b, i) => drawBuildings(pen, b, spots, kind * 50 + i + 1, tree));
+      for (const p of lamps) drawLamp(pen, bx(p.x), by(p.z));
+      drawSignals(pen, city, signals.heads, signals.feet, spots);
+      if (night) {
+        pen.globalCompositeOperation = 'multiply';
+        pen.fillStyle = NIGHT_TINT;
+        pen.fillRect(0, 0, baseW, baseH);
+        pen.globalCompositeOperation = 'source-over';
+        windows.forEach(([x, y], i) => { if ((i * 7 + (i >> 3)) % 5 < 2) rect(pen, i % 3 ? '#ffd98a' : '#fff1c4', x, y, 4, 3); });
+        sky.push(lamps.map((p) => ({ x: bx(p.x) + 6, y: by(p.z) - 14 })));
       }
-    } else if (horizontal) {
-      rect(wg, '#34303f', x0 - 1, z0 - 1, x1 - x0 + 2, t);
-      rect(wg, '#a9cfe6', x0, z0, x1 - x0, 1);
-      rect(wg, '#d7ecf7', x0, z0 - 1 + 1, x1 - x0, 0);
-      for (let d = 0; d <= x1 - x0; d += 38) rect(wg, '#34303f', x0 + d - 1, z0 - 2, 3, t + 2);
-    } else {
-      rect(wg, '#34303f', x0 - 1, z0 - 1, t, z1 - z0 + 2);
-      rect(wg, '#a9cfe6', x0, z0, 1, z1 - z0);
-      for (let d = 0; d <= z1 - z0; d += 38) rect(wg, '#34303f', x0 - 2, z0 + d - 1, t + 2, 3);
-    }
-  }
-  // cửa: hai trụ khung và cánh cửa mở hé (đúng kiểu mặt bằng mẫu), cung quét mờ
-  for (const door of layout.doors) {
-    const dx = bx(door.x);
-    const dz = by(door.z);
-    const half = (door.w * U) / 2;
-    if (door.kind === 'glass') {
-      rect(wg, '#26232f', dx - half - 2, dz - 3, 4, 7);
-      rect(wg, '#26232f', dx + half - 2, dz - 3, 4, 7);
-      rect(wg, '#9fd4ee', dx - half + 2, dz - 1, half * 2 - 4, 3);
-      continue;
-    }
-    rect(wg, '#26232f', dx - half - 1, dz - 2, 3, 5);
-    rect(wg, '#26232f', dx + half - 2, dz - 2, 3, 5);
-    const into = door.z < 0 ? -1 : 1;
-    const len = door.w * U - 3;
-    const hx = dx - half + 1;
-    const ang = 1.25;
-    for (let a = 0; a <= ang; a += 0.08) rect(wg, 'rgba(60,50,80,0.3)', hx + Math.cos(a) * len, dz + into * -Math.sin(a) * len, 1, 1);
-    line(wg, '#8a6540', hx, dz, hx + Math.cos(ang) * len, dz - into * Math.sin(ang) * len);
-    line(wg, '#c99a6a', hx + 1, dz, hx + 1 + Math.cos(ang) * len, dz - into * Math.sin(ang) * len);
-  }
+      return cell;
+    });
+    pen = wg;
+    drawAmenities(wg, village, spots, tree);
+    drawVillage(wg, village, spots);
+    // nền tòa nhà
+    rect(wg, '#b9b2c0', bx(walls.minX) - 4, by(walls.minZ) - 4, (walls.maxX - walls.minX) * U + 8, (walls.maxZ - walls.minZ) * U + 8);
+    fill(wg, S.floorTile('carpet', '#c9c2dc'), bx(walls.minX), by(walls.minZ), (walls.maxX - walls.minX) * U, (walls.maxZ - walls.minZ) * U);
 
-  // đồ trang trí treo tường / dẹt trên sàn
-  for (const d of layout.decor) {
-    if (d.kind === 'clock') continue; // vẽ ở lớp động
-    drawDecor(wg, d, bx(d.x), by(d.z));
-  }
+    // sàn từng phòng, thảm, khu của team
+    const floorKind = (style: string): S.FloorKind => (style === 'dark' ? 'carpet' : (style as S.FloorKind));
+    for (const tile of layout.tiles) {
+      if (tile.kind !== 'room') continue;
+      fill(wg, S.floorTile(floorKind(tile.floor), hexOf(tile.color)), bx(tile.x - tile.w / 2), by(tile.z - tile.d / 2), tile.w * U, tile.d * U);
+    }
+    const softCorners = (g: G, x: number, y: number, w: number, h: number, under: string) => {
+      for (const [cx, cy] of [[x, y], [x + w - 1, y], [x, y + h - 1], [x + w - 1, y + h - 1]]) rect(g, under, cx, cy, 1, 1);
+    };
+    for (const tile of layout.tiles) {
+      if (tile.kind === 'room') continue;
+      const x = Math.round(bx(tile.x - tile.w / 2));
+      const y = Math.round(by(tile.z - tile.d / 2));
+      const w = Math.round(tile.w * U);
+      const h = Math.round(tile.d * U);
+      if (tile.kind === 'zone') {
+        const color = hexOf(TEAM_COLORS[tile.colorIndex % TEAM_COLORS.length]);
+        fill(wg, S.floorTile('carpet', S.mix(color, '#ffffff', 0.55)), x, y, w, h);
+        trim(wg, S.mix(color, '#2a2540', 0.15), x, y, w, h);
+        trim(wg, S.mix(color, '#ffffff', 0.3), x + 2, y + 2, w - 4, h - 4);
+        softCorners(wg, x, y, w, h, '#e8d9c3');
+      } else {
+        fill(wg, S.floorTile(floorKind(tile.floor), hexOf(tile.color)), x, y, w, h);
+        trim(wg, S.darken(hexOf(tile.color), 0.25), x, y, w, h);
+        softCorners(wg, x, y, w, h, '#e8d9c3');
+      }
+    }
 
-  const stage = { layout, bx, by };
-  dressDoor(wg, season, stage);
+    // bàn và ghế của từng người, bàn trống, đồ đạc
+    for (const p of layout.people) {
+      deskTop(wg, bx(p.deskX), by(p.deskZ), seatDir(p.facing), p.colorIndex, true);
+      chairTop(wg, bx(p.x), by(p.z), 0, seatDir(p.facing), CHAIR_COLORS[p.colorIndex % CHAIR_COLORS.length]);
+    }
+    for (const o of layout.furniture) {
+      if (o.kind === 'desk') {
+        const owner = o.id.startsWith('desk-owner');
+        const dir = seatDir(o.facing);
+        deskTop(wg, bx(o.x), by(o.z), dir, owner ? 5 : 3, owner);
+        chairTop(wg, bx(o.x), by(o.z - 1.15 * Math.cos(o.facing)), 0, dir, owner ? '#f2c14e' : '#9aa5b8');
+      } else drawFurniture(wg, o, bx(o.x), by(o.z));
+    }
+
+    // ---------- Tường: ngoài dày và tối (có ô cửa sổ), trong mảnh, kính nhạt ----------
+    const wallColor = '#26232f';
+    for (const w of layout.wallSegs) {
+      const horizontal = w.z0 === w.z1;
+      const t = w.kind === 'outer' ? OUTER_PX : INNER_PX;
+      const x0 = bx(Math.min(w.x0, w.x1));
+      const x1 = bx(Math.max(w.x0, w.x1));
+      const z0 = by(Math.min(w.z0, w.z1));
+      const z1 = by(Math.max(w.z0, w.z1));
+      if (w.kind === 'outer') {
+        if (horizontal) rect(wg, wallColor, x0 - t / 2, z0 - t / 2, x1 - x0 + t, t);
+        else rect(wg, wallColor, x0 - t / 2, z0 - t / 2, t, z1 - z0 + t);
+        // cửa sổ: dải sáng chen vào thân tường mỗi 3,6 m
+        const len = horizontal ? x1 - x0 : z1 - z0;
+        for (let d = 18; d + 34 < len; d += 58) {
+          if (horizontal) {
+            rect(wg, '#cfe8f5', x0 + d, z0 - 1, 34, 3);
+            rect(wg, '#ffffff', x0 + d + 2, z0, 8, 1);
+          } else {
+            rect(wg, '#cfe8f5', x0 - 1, z0 + d, 3, 34);
+            rect(wg, '#ffffff', x0, z0 + d + 2, 1, 8);
+          }
+        }
+      } else if (w.kind === 'solid') {
+        if (horizontal) {
+          rect(wg, 'rgba(30,20,50,0.25)', x0, z0 + 2, x1 - x0, t);
+          rect(wg, '#34303f', x0 - 1, z0 - 1, x1 - x0 + 2, t);
+          rect(wg, '#56516a', x0 - 1, z0 - 1, x1 - x0 + 2, 1);
+        } else {
+          rect(wg, 'rgba(30,20,50,0.25)', x0 + 2, z0, t, z1 - z0);
+          rect(wg, '#34303f', x0 - 1, z0 - 1, t, z1 - z0 + 2);
+          rect(wg, '#56516a', x0 - 1, z0 - 1, 1, z1 - z0 + 2);
+        }
+      } else if (horizontal) {
+        rect(wg, '#34303f', x0 - 1, z0 - 1, x1 - x0 + 2, t);
+        rect(wg, '#a9cfe6', x0, z0, x1 - x0, 1);
+        rect(wg, '#d7ecf7', x0, z0 - 1 + 1, x1 - x0, 0);
+        for (let d = 0; d <= x1 - x0; d += 38) rect(wg, '#34303f', x0 + d - 1, z0 - 2, 3, t + 2);
+      } else {
+        rect(wg, '#34303f', x0 - 1, z0 - 1, t, z1 - z0 + 2);
+        rect(wg, '#a9cfe6', x0, z0, 1, z1 - z0);
+        for (let d = 0; d <= z1 - z0; d += 38) rect(wg, '#34303f', x0 - 2, z0 + d - 1, t + 2, 3);
+      }
+    }
+    // cửa: hai trụ khung và cánh cửa mở hé (đúng kiểu mặt bằng mẫu), cung quét mờ
+    for (const door of layout.doors) {
+      const dx = bx(door.x);
+      const dz = by(door.z);
+      const half = (door.w * U) / 2;
+      if (door.kind === 'glass') {
+        rect(wg, '#26232f', dx - half - 2, dz - 3, 4, 7);
+        rect(wg, '#26232f', dx + half - 2, dz - 3, 4, 7);
+        continue;
+      }
+      rect(wg, '#26232f', dx - half - 1, dz - 2, 3, 5);
+      rect(wg, '#26232f', dx + half - 2, dz - 2, 3, 5);
+      const into = door.z < 0 ? -1 : 1;
+      const len = door.w * U - 3;
+      const hx = dx - half + 1;
+      for (let a = 0; a <= 1.3; a += 0.08) rect(wg, 'rgba(60,50,80,0.3)', hx + Math.cos(a) * len, dz + into * -Math.sin(a) * len, 1, 1);
+    }
+
+    // đồ trang trí treo tường / dẹt trên sàn
+    for (const d of layout.decor) {
+      if (d.kind === 'clock') continue; // vẽ ở lớp động
+      drawDecor(wg, d, bx(d.x), by(d.z));
+    }
+
+    dressDoor(wg, season, stage);
+    for (const p of lamps) drawLamp(wg, bx(p.x), by(p.z));
+    drawSignals(wg, city, [...signals.heads, ...signals.gate.heads], [...signals.feet, ...signals.gate.feet], spots);
+    // Quầng sáng đèn đường ở các khu bên ngoài: vẽ sẵn vào cảnh
+    outside.forEach((cell, i) => {
+      cell.g.globalCompositeOperation = 'lighter';
+      cell.g.globalAlpha = 0.45;
+      for (const p of sky[i] ?? []) cell.g.drawImage(glow, p.x - 34, p.y - 34, 68, 68);
+      cell.g.globalAlpha = 1;
+      cell.g.globalCompositeOperation = 'source-over';
+    });
+    return { world, outside, lawn, petals };
+  };
+  type Scenery = ReturnType<typeof paintScenery>;
+  const painted = new Map<boolean, Scenery>();
+  const scratch = newCanvas(1, 1);
+  const sceneryFor = (dark: boolean): Scenery => {
+    let made = painted.get(dark);
+    if (!made) {
+      made = paintScenery(dark);
+      // Vẽ thử một chấm để trình duyệt dựng hình ngay bây giờ, không đợi tới lúc đổi.
+      for (const c of [made.world, ...made.outside.map((o) => o.c)]) scratch.g.drawImage(c, 0, 0, 1, 1);
+      painted.set(dark, made);
+    }
+    return made;
+  };
+  let scenery = sceneryFor(night);
 
   // =============================== Trạng thái ===============================
   interface Visual {
@@ -381,11 +373,16 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     look: ReturnType<typeof lookFor>;
     bubbleText: string;
   }
-  const visuals: Visual[] = sim.actors.map((actor) => {
+  const toVisual = (actor: Actor): Visual => {
     const spot = actor.spot;
     const shirt = hexOf(TEAM_COLORS[spot.colorIndex % TEAM_COLORS.length]);
     return { actor, look: { ...lookFor(spot.name, shirt, { crown: spot.isLead, director: spot.isDirector }), hat: season === 'noel' || season === 'tet' ? season : null }, bubbleText: bubbleOf(actor.view) };
-  });
+  };
+  const visuals: Visual[] = sim.actors.map(toVisual);
+  // Người của tầng khác: chỉ hiện khi đang ở ngoài đường hoặc trong xóm.
+  const strangers = others.map((o) => ({ sim: o, visuals: o.actors.map(toVisual) }));
+  const outdoors = () => strangers.flatMap((s) => s.visuals.filter((v) => s.sim.outside(v.actor) && !s.sim.hidden(v.actor)));
+  const everyone = [...visuals, ...strangers.flatMap((s) => s.visuals)];
   const ownerLook = lookFor('Chủ', '#f2c14e', { crown: true, director: false });
   const hasOwner = layout.floor === 0 && layout.rooms.some((r) => r.id === 'owner');
   const papers: Paper[] = [];
@@ -463,6 +460,11 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       case 'scratch': return 'head';
       case 'sip':
       case 'coffee': return 'cup';
+      case 'play': return flip ? 'upBoth' : 'down';
+      case 'garden': return flip ? 'forward' : 'cup';
+      case 'cook': return flip ? 'typeA' : 'forward';
+      case 'lounge': return 'book';
+      case 'sleep': return 'down';
       case 'stretch': return 'upBoth';
       case 'talk': return flip ? 'talkA' : 'talkB';
       case 'read': return 'book';
@@ -474,28 +476,86 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     }
   };
 
-  const glow = (() => {
-    const { c, g } = newCanvas(48, 48);
-    const gr = g.createRadialGradient(24, 24, 0, 24, 24, 24);
-    gr.addColorStop(0, 'rgba(255,240,190,0.9)');
-    gr.addColorStop(1, 'rgba(255,240,190,0)');
-    g.fillStyle = gr;
-    g.fillRect(0, 0, 48, 48);
-    return c;
-  })();
-
   const clocks = layout.decor.filter((d) => d.kind === 'clock');
   const tvs = layout.decor.filter((d) => d.kind === 'tv');
   const racks = layout.furniture.filter((o) => o.kind === 'rack');
   const tanks = layout.furniture.filter((o) => o.kind === 'aquarium');
   const board = layout.furniture.find((o) => o.id === 'director-board');
 
+  const allLanes = makeTraffic(city);
+  const garage = makeGarage(city, allLanes, village.amenities.find((a) => a.kind === 'parking'));
+  const traffic = motion ? allLanes : [];
+  /** Vỉa hè trước lối ra vào bãi đậu có ai đang đi tới không. */
+  const pathClear = () => {
+    if (!garage) return true;
+    const near = (a: Actor) => a.walking && a.z > garage.walk - 0.4 && a.z < garage.curb + 0.4 && Math.abs(a.x - garage.x) < 9;
+    return !sim.actors.some(near) && !strangers.some((o) => o.sim.actors.some(near));
+  };
+  // Cánh cửa: hé sẵn, có người tới gần thì mở ra rồi khép lại (cửa kính thì trượt sang hai bên).
+  const doorOpen = layout.doors.map(() => 0);
+  const drawDoors = (g: G) => layout.doors.forEach((door, i) => {
+    const near = sim.actors.some((a) => a.walking && Math.hypot(a.x - door.x, a.z - door.z) < (door.kind === 'glass' ? 2.4 : 1.5));
+    doorOpen[i] = motion ? doorOpen[i] + ((near ? 1 : 0) - doorOpen[i]) * 0.22 : 1;
+    const dx = bx(door.x);
+    const dz = by(door.z);
+    const half = (door.w * U) / 2;
+    if (door.kind === 'glass') {
+      const leaf = Math.max(Math.round((half - 2) * (1 - doorOpen[i] * 0.8)), 2);
+      rect(g, '#9fd4ee', dx - half + 2, dz - 1, leaf, 3);
+      rect(g, '#9fd4ee', dx + half - 2 - leaf, dz - 1, leaf, 3);
+      rect(g, '#ffffff', dx - half + 1 + leaf, dz - 1, 1, 3);
+      rect(g, '#ffffff', dx + half - 2 - leaf, dz - 1, 1, 3);
+      return;
+    }
+    const into = door.z < 0 ? -1 : 1;
+    const len = door.w * U - 3;
+    const hx = dx - half + 1;
+    const ang = 0.5 + doorOpen[i] * 0.95;
+    line(g, '#8a6540', hx, dz, hx + Math.cos(ang) * len, dz - into * Math.sin(ang) * len);
+    line(g, '#c99a6a', hx + 1, dz, hx + 1 + Math.cos(ang) * len, dz - into * Math.sin(ang) * len);
+  });
+  let carsAt = 0;
+  const driveCars = (ts: number) => {
+    const dt = carsAt === 0 ? 0 : Math.min((ts - carsAt) / 1000, 0.3);
+    carsAt = ts;
+    for (let left = dt; left > 0; left -= 0.1) {
+      moveTraffic(traffic, Math.min(left, 0.1), ts);
+      if (garage) stepGarage(garage, Math.min(left, 0.1), ts, pathClear);
+    }
+  };
+  // Mái nhà: mở hết hay chỉ mở nhà đang chọn, đang rê chuột; nhấc lên từ từ.
+  let roofsOff = options.roofsOff ?? false;
+  let hovered: string | null = null;
+  const roofOpen = new Map<string, number>();
+  const moveRoofs = () => {
+    for (const h of village.houses) {
+      const want = roofsOff || h.name === selected || h.name === hovered ? 1 : 0;
+      const now = roofOpen.get(h.name) ?? want;
+      const step = now + (want - now) * 0.24;
+      roofOpen.set(h.name, !motion || Math.abs(want - step) < 0.02 ? want : step);
+    }
+  };
+  const pondSpot = { x: bx(village.pond.x), y: by(village.pond.z) };
+
   // =============================== Vẽ một khung ===============================
   const render = (ts: number) => {
     const t = ts / 1000;
     const lights: { x: number; y: number; r: number; a: number }[] = [];
-    bg.clearRect(0, 0, baseW, baseH);
-    bg.drawImage(world, 0, 0);
+    // Chỉ vẽ phần đang nhìn thấy: khu nhà ở làm khung to gấp đôi mà máy không phải làm thêm việc.
+    const seeA = toBase(0, 0);
+    const seeB = toBase(host.clientWidth, host.clientHeight);
+    const see = { x: Math.max(Math.floor(seeA.x) - 4, 0), y: Math.max(Math.floor(seeA.y) - 4, 0), w: 0, h: 0 };
+    see.w = Math.max(Math.min(Math.ceil(seeB.x) + 4, baseW) - see.x, 1);
+    see.h = Math.max(Math.min(Math.ceil(seeB.y) + 4, baseH) - see.y, 1);
+    const visible = (x: number, y: number, pad = 50) => x > see.x - pad && x < see.x + see.w + pad && y > see.y - pad && y < see.y + see.h + pad;
+    bg.save();
+    bg.beginPath();
+    bg.rect(see.x, see.y, see.w, see.h);
+    bg.clip();
+    bg.drawImage(scenery.world, see.x, see.y, see.w, see.h, see.x, see.y, see.w, see.h);
+    if (motion && visible(pondSpot.x, pondSpot.y)) ducks(bg, pondSpot.x, pondSpot.y, t);
+    drawDoors(bg);
+    if (motion) indoors(bg, layout, bx, by, t);
     const meeting = sim.actors.some((a) => a.place === 'meeting' && !a.walking);
     const atPantry = sim.actors.some((a) => a.place === 'pantry' && !a.walking);
 
@@ -575,7 +635,8 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
         rect(bg, '#2a2540', dx - 16, dy - 3 - i * 2 + 5, 8, 3);
         rect(bg, i % 2 ? '#e9edf3' : '#fffdf5', dx - 15, dy - 3 - i * 2 + 5, 6, 2);
       }
-      if (night) {
+      if (motion && sim.actionOf(a) === 'type') screenLines(bg, dx, monitorY + (toward === 1 ? -3 : 2), t, a.phase);
+      if (night && !(a.place === 'home' && !a.walking)) { // về nhà rồi thì đèn bàn tắt
         lights.push({ x: dx, y: dy, r: 13, a: 0.5 });
         lights.push({ x: dx + 12, y: monitorY, r: 6, a: pulse ? 0.3 + 0.7 * bright : 0.5 });
       }
@@ -587,16 +648,42 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
 
     twinkle(bg, season, stage, t, (x, y) => { if (night) lights.push({ x, y, r: 9, a: 0.55 }); });
 
+    let life: HomeLife | null = null;
+    {
+      const at = new Map<string, string>(); // ai đang ở chỗ nào trong nhà
+      life = { open: (name) => roofOpen.get(name) ?? 0, home: new Set(), asleep: new Set(), atDoor: new Set() };
+      for (const v of everyone) {
+        const a = v.actor;
+        const h = village.byName.get(a.spot.name);
+        if (!h || a.place !== 'home' && !a.walking) continue;
+        if (sim.indoors(a)) life.home.add(a.spot.name);
+        if (a.walking) {
+          const d = doorOf(h);
+          if (Math.abs(a.x - d.x) < 0.6 && Math.abs(a.z - d.z) < 1) life.atDoor.add(a.spot.name);
+        } else {
+          at.set(a.spot.name, a.homeSpot);
+          if (a.homeSpot === 'bed') life.asleep.add(a.spot.name);
+        }
+      }
+      moveRoofs();
+      const lamp = (x: number, y: number, r: number, a: number) => { lights.push({ x, y, r, a }); };
+      liveInteriors(bg, village, spots, t, night, life, at, visible, lamp, lamps);
+      drawRoofs(bg, village, spots, t, night, life, visible, lamp, false);
+      if (motion) village.houses.filter((h) => h.pet === 'cat').slice(0, 4).forEach((h, i) => { if (visible(bx(h.x), by(h.z))) cat(bg, bx(h.x - 2.4), bx(h.x + 2.4), by(h.z + 1), t + i * 13, ['#f0a44b', '#4a4560', '#f2f2f7', '#b98d68'][i]); });
+    }
+
     // Chủ ngồi ở bàn Chủ (tầng 1)
     if (hasOwner) {
       drawPerson(bg, { look: ownerLook, heading: 0, arms: Math.floor(t * 6) % 2 === 0 ? 'typeA' : 'typeB', walking: false, seated: true, t, chair: '#f2c14e' }, bx(layout.owner.x), by(layout.owner.z));
     }
 
     // người, sắp theo chiều sâu (z) để người đứng sau không đè người đứng trước
-    const order = [...visuals].sort((p, q) => p.actor.z - q.actor.z);
+    const order = [...visuals, ...outdoors()].sort((p, q) => p.actor.z - q.actor.z);
     for (const v of order) {
       const a = v.actor;
-      if (sim.hidden(a)) continue;
+      if (sim.hidden(a) || !visible(bx(a.x), by(a.z), 24)) continue;
+      const room = sim.indoors(a) ? village.byName.get(a.spot.name) : undefined;
+      if (room && !life?.open(a.spot.name)) continue; // đang ở trong nhà, mái đóng thì không thấy
       const action = sim.actionOf(a);
       const seated = sim.seated(a);
       const px = bx(a.x);
@@ -606,13 +693,16 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
         ellipse(bg, '#ffffff', px, py + 7, 11, 5);
         ellipse(bg, '#0a84ff', px, py + 7, 10, 4);
       }
-      drawPerson(bg, { look: v.look, heading: a.heading + turn, arms: armsOf(action, seated, t), walking: a.walking, seated, t: t + a.phase, chair: CHAIR_COLORS[a.spot.colorIndex % CHAIR_COLORS.length] }, px, py);
+      drawPerson(bg, { look: v.look, heading: a.heading + turn, arms: armsOf(action, seated, t), walking: a.walking && !a.waiting, seated, t: t + a.phase, chair: CHAIR_COLORS[a.spot.colorIndex % CHAIR_COLORS.length] }, px, py);
+      if (room && action === 'sleep') tuckIn(bg, room, spots, motion ? t : 0.5);
       if (a.view.overload && motion) {
         const ph = (t * 0.9 + a.phase) % 1;
         rect(bg, '#7dd3fc', px + 9, py - 10 + ph * 8, 2, 2);
         rect(bg, '#7dd3fc', px - 10, py - 8 + ((ph + 0.4) % 1) * 8, 2, 2);
       }
     }
+
+    if (life) drawRoofs(bg, village, spots, t, night, life, visible, () => {}, true);
 
     // giấy bay, hiệu ứng, đèn báo của Chủ
     for (let i = papers.length - 1; i >= 0; i -= 1) {
@@ -656,19 +746,28 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       rect(bg, '#fff3a8', ox - 2, oy - 2, 2, 2);
     }
 
+    if (motion) {
+      if (!night) scenery.petals.forEach((p, i) => { if (i % 2 === 0 && visible(p.x, p.y)) butterfly(bg, p.x, p.y, t, i); });
+      clouds(bg, t, baseW, baseH);
+      if (!night) birds(bg, t, baseW, baseH);
+    }
+
     // ban đêm: nhuộm xanh tím cả cảnh rồi thắp đèn (màn hình, đèn bàn, đèn sàn)
     if (night) {
       bg.globalCompositeOperation = 'multiply';
       bg.fillStyle = NIGHT_TINT;
-      bg.fillRect(0, 0, baseW, baseH);
+      bg.fillRect(see.x, see.y, see.w, see.h);
       bg.globalCompositeOperation = 'lighter';
       for (const l of lights) {
+        if (!visible(l.x, l.y)) continue;
         bg.globalAlpha = l.a * 0.6;
         bg.drawImage(glow, l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
       }
       bg.globalAlpha = 1;
       bg.globalCompositeOperation = 'source-over';
     }
+
+    bg.restore();
 
     // ---- Phóng to ra khung hiển thị ----
     dpr = Math.max(window.devicePixelRatio || 1, 1);
@@ -680,22 +779,27 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     }
     const g = dctx;
     g.imageSmoothingEnabled = false;
-    g.fillStyle = night ? '#1f3a2c' : lawn;
+    g.fillStyle = night ? '#1f3a2c' : scenery.lawn;
     g.fillRect(0, 0, display.width, display.height);
     const s = cam.scale * dpr;
     const ox = display.width / 2 - cam.cx * s;
     const oy = display.height / 2 - cam.cy * s;
     // Cảnh bên ngoài: lót kín màn hình trước, khung có tòa nhà đè lên sau (ô giữa cũng lót để mép khung không hở khe).
-    const colX = (i: number) => Math.round(ox + i * baseW * s);
-    const rowY = (j: number) => Math.round(oy + j * baseH * s);
+    // Cùng một phép tính với khung giữa, làm tròn khác nhau là mặt đường lệch nhau ở chỗ nối.
+    const k = Math.ceil(s - 0.01);
+    const exact = Math.abs(k - s) < 0.02 || k < 2;
+    const [x0, y0] = exact ? [Math.round(ox), Math.round(oy)] : [ox, oy];
+    const [cellW, cellH] = exact ? [Math.round(baseW * s), Math.round(baseH * s)] : [baseW * s, baseH * s];
+    const colX = (i: number) => x0 + i * cellW;
+    const rowY = (j: number) => y0 + j * cellH;
+    g.imageSmoothingEnabled = s < 1; // thu nhỏ thì trộn điểm ảnh, không bỏ mất nét mảnh như vạch đường
     for (let j = Math.floor(-oy / (baseH * s)); rowY(j) < display.height; j += 1) {
       for (let i = Math.floor(-ox / (baseW * s)); colX(i) < display.width; i += 1) {
-        g.drawImage(outside[(j === 0 ? 0 : 2) + ((i + j) & 1)], colX(i), rowY(j), colX(i + 1) - colX(i), rowY(j + 1) - rowY(j));
+        g.drawImage(scenery.outside[(i + j) & 1].c, colX(i), rowY(j), cellW + 1, cellH);
       }
     }
     // Tỉ lệ lẻ mà phóng thẳng thì hạt pixel to nhỏ không đều: phóng nguyên lần phần đang thấy rồi mới thu về đúng cỡ.
-    const k = Math.ceil(s - 0.01);
-    if (Math.abs(k - s) < 0.02 || k < 2) g.drawImage(base, Math.round(ox), Math.round(oy), Math.round(baseW * s), Math.round(baseH * s));
+    if (exact) g.drawImage(base, x0, y0, cellW, cellH);
     else {
       const sx = Math.max(Math.floor(-ox / s), 0);
       const sy = Math.max(Math.floor(-oy / s), 0);
@@ -713,6 +817,44 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
         g.imageSmoothingEnabled = false;
       }
     }
+
+    g.imageSmoothingEnabled = false;
+    // Xe và đèn tín hiệu vẽ thẳng lên màn hình để chạy liền qua mép khung. Người qua đường khi xe đã dừng nên không đè lên nhau.
+    const view = { x0: minX - ox / s / U, x1: minX + (display.width - ox) / s / U, z0: minZ - oy / s / U, z1: minZ + (display.height - oy) / s / U };
+    const soft = s < 1;
+    g.imageSmoothingEnabled = soft;
+    if (garage) drawGarage(g, garage, (x, z) => [ox + bx(x) * s, oy + by(z) * s], s, night);
+    const beams: [HTMLCanvasElement, number, number][] = [];
+    eachVehicle(traffic, city, spots, view, night, (pic, x, y, light, nx, ny) => {
+      g.drawImage(pic, Math.round(ox + x * s), Math.round(oy + y * s), pic.width * s, pic.height * s);
+      if (light) beams.push([light, ox + nx * s, oy + ny * s]);
+    });
+    if (beams.length > 0) {
+      g.globalCompositeOperation = 'lighter';
+      for (const [pic, x, y] of beams) g.drawImage(pic, x - (BEAM / 2) * s, y - (BEAM / 2) * s, BEAM * s, BEAM * s);
+      g.globalCompositeOperation = 'source-over';
+    }
+    for (let j = Math.floor(-oy / (baseH * s)); rowY(j) < display.height; j += 1) {
+      for (let i = Math.floor(-ox / (baseW * s)); colX(i) < display.width; i += 1) {
+        const paint = (c: string, x: number, y: number, w: number, h: number, halo: number) => {
+          const [px, py] = [colX(i) + x * s, rowY(j) + y * s];
+          if (px < -40 * s || py < -40 * s || px > display.width + 40 * s || py > display.height + 40 * s) return;
+          if (halo) {
+            g.globalAlpha = night ? 0.4 : 0.22;
+            g.fillStyle = c;
+            g.beginPath();
+            g.arc(px + (w / 2) * s, py + (h / 2) * s, (night ? 9 : 6) * s, 0, Math.PI * 2);
+            g.fill();
+            g.globalAlpha = 1;
+          }
+          g.fillStyle = c;
+          g.fillRect(px, py, Math.max(w * s, 1), Math.max(h * s, 1));
+        };
+        signalLamps(signals.heads, signals.feet, spots, ts, paint);
+        if (i === 0 && j === 0) signalLamps(signals.gate.heads, signals.gate.feet, spots, ts, paint);
+      }
+    }
+    g.imageSmoothingEnabled = false;
 
     falling(g, season, motion ? t : 0, s, { x: ox + (bx(walls.minX) - 3) * s, y: oy + (by(walls.minZ) - 3) * s, w: ((walls.maxX - walls.minX) * U + 6) * s, h: ((walls.maxZ - walls.minZ) * U + 6) * s });
 
@@ -753,7 +895,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     // (không đè lên bàn), mọi người khác nhãn nằm trên đầu.
     // Người đang rảnh thì nhãn nhường chỗ: đè lên nhãn khác thì bỏ, thay vì chồng chữ lên nhau.
     const rank = (a: Actor) => (a.spot.name === selected ? 0 : a.view.needsYou || a.view.failed ? 1 : a.view.status !== 'idle' ? 2 : 3);
-    for (const v of [...visuals].sort((p, q) => rank(p.actor) - rank(q.actor))) {
+    for (const v of [...visuals, ...outdoors()].sort((p, q) => rank(p.actor) - rank(q.actor))) {
       const a = v.actor;
       if (sim.hidden(a)) continue;
       if (small && a.spot.name !== selected && !a.view.needsYou && !a.view.failed) continue;
@@ -763,6 +905,14 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       const step = below ? 22 : -22;
       pill(a.spot.name, LAMP_HEX[lampOf(a.view)], head.x, y, 'dark', rank(a) < 3);
       if (v.bubbleText) pill(v.bubbleText, null, head.x, y + step, a.view.needsYou || a.view.failed ? 'warn' : 'light');
+    }
+    if (cam.scale >= 0.9) {
+      // biển tên trước mỗi nhà (người đứng trong sân đã có nhãn của họ thì biển nhường chỗ)
+      for (const h of village.houses) {
+        const p = toCss(bx(h.x), by(h.z) + 19);
+        if (p.x < -60 || p.y < -20 || p.x > host.clientWidth + 60 || p.y > host.clientHeight + 20) continue;
+        pill(h.name, null, p.x, p.y, h.name === selected ? 'light' : 'dark', false);
+      }
     }
     /** Nhãn phòng dạng chữ trơn (như ghi chú trên bản vẽ mặt bằng). */
     const plain = (text: string, x: number, y: number) => {
@@ -803,10 +953,14 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   };
 
   // ---------- Tương tác ----------
+  const houseUnder = (cssX: number, cssY: number) => {
+    const p = toBase(cssX, cssY);
+    return houseAt(village, spots, p.x, p.y);
+  };
   const personAt = (cssX: number, cssY: number): string | null => {
     const p = toBase(cssX, cssY);
     let best: { name: string; d: number } | null = null;
-    for (const v of visuals) {
+    for (const v of [...visuals, ...outdoors()]) {
       const a = v.actor;
       if (sim.hidden(a)) continue;
       const d = Math.hypot(p.x - bx(a.x), p.y - by(a.z) + 3);
@@ -839,7 +993,12 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       return;
     }
     const r = rectOf();
-    display.style.cursor = personAt(e.clientX - r.left, e.clientY - r.top) ? 'pointer' : 'grab';
+    const over = houseUnder(e.clientX - r.left, e.clientY - r.top);
+    if (over !== hovered) {
+      hovered = over;
+      invalidate();
+    }
+    display.style.cursor = over || personAt(e.clientX - r.left, e.clientY - r.top) ? 'pointer' : 'grab';
   };
   const onUp = (e: PointerEvent) => {
     if (!drag) return;
@@ -847,7 +1006,9 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     drag = null;
     if (!wasDrag) {
       const r = rectOf();
-      options.onSelect(personAt(e.clientX - r.left, e.clientY - r.top));
+      const house = houseUnder(e.clientX - r.left, e.clientY - r.top);
+      if (house) visit(house);
+      options.onSelect(house ?? personAt(e.clientX - r.left, e.clientY - r.top));
     }
   };
   /** Không cho kéo tòa nhà đi mất hút. */
@@ -876,6 +1037,41 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   display.addEventListener('wheel', onWheel, { passive: false });
 
   let glide: { from: typeof cam; to: typeof cam; t0: number } | null = null;
+  /** Khung nhìn ôm vừa khu nhà ở. */
+  const toHomes = () => {
+    if (village.houses.length === 0) return;
+    const inset = options.insets?.() ?? { top: 0, bottom: 0, left: 0 };
+    const w = Math.max(host.clientWidth - 24 - inset.left, 1);
+    const h = Math.max(host.clientHeight - inset.top - inset.bottom, 1);
+    const { box } = city;
+    const fitted = Math.min(w / ((box.x1 - box.x0) * U), h / ((box.z1 - box.z0) * U));
+    const scale = Math.max(Math.floor(fitted * 40) / 40, Math.min(minScale, 0.5), w < 600 ? 0.6 : 0);
+    cam.scale = scale;
+    cam.cx = bx((box.x0 + box.x1) / 2) - inset.left / 2 / scale;
+    cam.cy = by((box.z0 + box.z1) / 2) + (inset.bottom - inset.top) / 2 / scale;
+    userMoved = true;
+  };
+  const glideTo = (change: () => void) => {
+    const from = { ...cam };
+    change();
+    const to = { ...cam };
+    if (!motion) return invalidate();
+    Object.assign(cam, from);
+    glide = { from, to, t0: performance.now() };
+  };
+  /** Lại gần một căn nhà cho thấy rõ bên trong. */
+  const visit = (name: string) => {
+    const h = village.byName.get(name);
+    if (!h) return;
+    glideTo(() => {
+      const inset = options.insets?.() ?? { top: 0, bottom: 0, left: 0 };
+      const phone = host.clientWidth < 600; // điện thoại: thẻ thông tin che nửa dưới, nhà nằm ở nửa trên
+      cam.scale = phone ? 2.4 : 3.5;
+      cam.cx = bx(h.x) - inset.left / 2 / cam.scale;
+      cam.cy = by(h.z) - 34 + (phone ? host.clientHeight / 2 - 215 : (inset.bottom - inset.top) / 2) / cam.scale;
+      userMoved = true;
+    });
+  };
   const resize = () => {
     glide = null;
     if (!userMoved) frameCamera();
@@ -884,6 +1080,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   const observer = new ResizeObserver(resize);
   observer.observe(host);
   resize();
+  if (options.startAt === 'homes') toHomes();
 
   // ---------- Vòng lặp ----------
   let frame = 0;
@@ -893,7 +1090,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       const u = Math.min((ts - glide.t0) / 420, 1);
       const e = 1 - (1 - u) ** 3;
       for (const k of ['cx', 'cy', 'scale'] as const) cam[k] = glide.from[k] + (glide.to[k] - glide.from[k]) * e;
-      if (u >= 1 || userMoved) glide = null;
+      if (u >= 1 || drag) glide = null;
       dirty = true;
     }
     if (!busy && !dirty && ts < nextWake) return;
@@ -901,6 +1098,12 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     last = ts;
     busy = sim.step(ts, Date.now());
     nextWake = sim.nextWake;
+    // Người tầng khác đang ở ngoài đường thì bước cùng nhịp cho đi mượt (bình thường họ chạy nền, thưa hơn).
+    for (const s of strangers) if (s.sim.actors.some((a) => a.walking && s.sim.outside(a))) s.sim.step(ts, Date.now());
+    if (motion) {
+      driveCars(ts);
+      busy = true;
+    }
     if (motion && (season === 'noel' || season === 'mua' || season === 'tet')) nextWake = Math.min(nextWake, ts + 85); // tuyết, mưa rơi đều, 12 hình một giây là đủ
     // các mảnh giấy trên bảng trắng hiện dần khi Giám đốc đứng ở đó
     const atBoard = sim.actors.filter((a) => a.place === 'whiteboard' && !a.walking);
@@ -923,7 +1126,34 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
   frame = requestAnimationFrame(tick);
   const clockTimer = setInterval(invalidate, 1000); // kim đồng hồ, đèn tủ máy, cá bơi chạy theo giờ thật
 
+  // Vẽ sẵn cảnh còn lại lúc máy đang rảnh, để lần đổi sáng tối đầu tiên cũng không khựng.
+  const whenIdle = typeof window.requestIdleCallback === 'function';
+  let spare = 0;
+  const later = setTimeout(() => {
+    const paint = () => { sceneryFor(!night); };
+    if (whenIdle) spare = window.requestIdleCallback(paint, { timeout: 4000 });
+    else paint();
+  }, 1500);
+
   return {
+    setNight(dark) {
+      if (dark === night) return;
+      night = dark;
+      scenery = sceneryFor(night);
+      render(performance.now()); // vẽ ngay để hiệu ứng mờ sang chụp được hình mới
+    },
+    focus(where) {
+      glideTo(() => {
+        if (where === 'homes') return toHomes();
+        userMoved = false;
+        return frameCamera();
+      });
+    },
+    visit,
+    setRoofs(off) {
+      roofsOff = off;
+      invalidate();
+    },
     refit() {
       if (userMoved) return;
       const from = { ...cam };
@@ -935,7 +1165,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     },
     setViews(views) {
       sim.setViews(views);
-      for (const v of visuals) v.bubbleText = bubbleOf(views[v.actor.spot.name] ?? IDLE_VIEW);
+      for (const v of everyone) v.bubbleText = bubbleOf(views[v.actor.spot.name] ?? IDLE_VIEW);
       wake();
       invalidate();
     },
@@ -980,7 +1210,7 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       wake();
     },
     setRanks(ranks) {
-      for (const v of visuals) v.look = { ...v.look, rank: ranks[v.actor.spot.name] ?? 1 };
+      for (const v of everyone) v.look = { ...v.look, rank: ranks[v.actor.spot.name] ?? 1 };
       invalidate();
     },
     select(name) {
@@ -1006,6 +1236,8 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
     dispose() {
       cancelAnimationFrame(frame);
       clearInterval(clockTimer);
+      clearTimeout(later);
+      if (whenIdle) window.cancelIdleCallback(spare);
       if (breakTimer) clearInterval(breakTimer);
       observer.disconnect();
       display.removeEventListener('pointerdown', onDown);
@@ -1015,6 +1247,8 @@ export function createPixelScene(host: HTMLElement, layout: OfficeLayout, option
       display.remove();
       S.clearSpriteCache();
       clearCharacterCache();
+      clearRoofs();
+      clearVehicles();
     },
   };
 }
